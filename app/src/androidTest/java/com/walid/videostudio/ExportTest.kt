@@ -30,12 +30,16 @@ class ExportTest {
             }
             val file = File(context.filesDir, "test$i.jpg")
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            Scene("$i", file.absolutePath, seconds = 2)
+            val voice = File(context.filesDir, "voice$i.wav")
+            writeWav(voice, ShortArray(SAMPLE_RATE * 2 * 2) { n -> (8000 * kotlin.math.sin(n / 2 * 0.06)).toInt().toShort() })
+            Scene("$i", file.absolutePath, "ترجمة عربي للتجربة", 2, "عنوان كبير", voice.absolutePath, 2000)
         }
+        val project = Project("t", "ci-test", scenes, scenes[0].audio)
+        val soundtrack = buildSoundtrack(context, project)
         val latch = CountDownLatch(1)
         var error: String? = null
         instrumentation.runOnMainSync {
-            export(context, Project("t", "ci-test", scenes)) { error = it; latch.countDown() }
+            export(context, project, soundtrack) { error = it; latch.countDown() }
         }
         assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
         assertNull(error)
@@ -50,6 +54,21 @@ class ExportTest {
         val second = corner(3_000_000)
         assertTrue("first $first", Color.red(first) > 180 && Color.blue(first) < 80)
         assertTrue("second $second", Color.blue(second) > 180 && Color.red(second) < 80)
+        // The subtitle band must contain bright text pixels.
+        val frame = meta.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        val white = (frame.height * 74 / 100 until frame.height * 86 / 100).sumOf { y ->
+            (0 until frame.width step 2).count { x ->
+                val c = frame.getPixel(x, y)
+                Color.red(c) > 200 && Color.green(c) > 200 && Color.blue(c) > 200
+            }
+        }
+        assertTrue("subtitle pixels $white", white > 50)
         meta.release()
+
+        // The exported file must carry audible sound.
+        val sound = decode(File(context.cacheDir, "export.mp4").absolutePath, SAMPLE_RATE * 2 * 4)
+        assertTrue("audio length ${sound.size}", sound.size > SAMPLE_RATE * 2 * 3)
+        val loudest = sound.maxOf { kotlin.math.abs(it.toInt()) }
+        assertTrue("loudest $loudest", loudest > 3000)
     }
 }

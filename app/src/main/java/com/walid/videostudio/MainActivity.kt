@@ -170,6 +170,24 @@ class MainActivity : ComponentActivity() {
             }
         }
         val imagesOnly = PickVisualMediaRequest(PickVisualMedia.ImageOnly)
+        var audioFor by rememberSaveable { mutableStateOf("") }
+        // An empty audioFor means the pick is the project's background music.
+        val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            val id = audioFor
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                busy = true
+                val picked = withContext(Dispatchers.IO) { runCatching { store.importAudio(uri) }.getOrNull() }
+                if (picked == null) message = "تعذر فتح ملف الصوت"
+                else change { p ->
+                    if (id.isEmpty()) p.copy(music = picked.first)
+                    else p.copy(scenes = p.scenes.map {
+                        if (it.id == id) it.copy(audio = picked.first, audioMs = picked.second) else it
+                    })
+                }
+                busy = false
+            }
+        }
 
         LaunchedEffect(transformer) {
             val holder = ProgressHolder()
@@ -199,13 +217,24 @@ class MainActivity : ComponentActivity() {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         message = error?.let { "فشل التصدير: $it" } ?: "تم الحفظ في Movies/VideoStudio"
                     }
-                    runCatching { export(context.applicationContext, project, ::done) }
-                        .onSuccess { transformer = it }
-                        .onFailure { done(it.message) }
+                    scope.launch {
+                        val app = context.applicationContext
+                        runCatching {
+                            val sound = withContext(Dispatchers.IO) { buildSoundtrack(app, project) }
+                            export(app, project, sound, ::done)
+                        }.onSuccess { transformer = it }.onFailure { done(it.message ?: "خطأ غير معروف") }
+                    }
                 },
                 enabled = !busy && project.scenes.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
             ) { Text("تصدير الفيديو 9:16") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ audioFor = ""; pickAudio.launch("audio/*") }, enabled = !busy) {
+                    Text(if (project.music.isEmpty()) "إضافة موسيقى" else "تغيير الموسيقى")
+                }
+                if (project.music.isNotEmpty()) TextButton({ change { it.copy(music = "") } }, enabled = !busy) { Text("إزالة الموسيقى") }
+            }
+            if (busy && transformer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (transformer != null) {
                 Text("جاري التصدير $progress% — خلي التطبيق مفتوح")
                 LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -219,10 +248,23 @@ class MainActivity : ComponentActivity() {
                             Text("مشهد ${i + 1}")
                             Thumbnail(scene.image)
                             OutlinedTextField(
-                                scene.text, { v -> setScene(scene.id) { it.copy(text = v) } },
-                                label = { Text("نص المشهد") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+                                scene.title, { v -> setScene(scene.id) { it.copy(title = v) } },
+                                label = { Text("عنوان كبير (اختياري)") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton({ audioFor = scene.id; pickAudio.launch("audio/*") }, enabled = !busy) {
+                                    Text(if (scene.audio.isEmpty()) "إضافة تعليق صوتي" else "تغيير الصوت")
+                                }
+                                if (scene.audio.isNotEmpty()) TextButton(
+                                    { setScene(scene.id) { it.copy(audio = "", audioMs = 0) } }, enabled = !busy
+                                ) { Text("إزالة") }
+                            }
+                            OutlinedTextField(
+                                scene.text, { v -> setScene(scene.id) { it.copy(text = v) } },
+                                label = { Text("الترجمة تحت") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+                            )
+                            if (scene.audio.isNotEmpty()) Text("المدة حسب الصوت: ${"%.1f".format(scene.durationMs / 1000f)} ث")
+                            else Row(verticalAlignment = Alignment.CenterVertically) {
                                 TextButton({ setScene(scene.id) { it.copy(seconds = (it.seconds - 1).coerceAtLeast(1)) } }, enabled = !busy) { Text("−") }
                                 Text("${scene.seconds} ث")
                                 TextButton({ setScene(scene.id) { it.copy(seconds = (it.seconds + 1).coerceAtMost(30)) } }, enabled = !busy) { Text("+") }

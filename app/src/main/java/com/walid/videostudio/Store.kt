@@ -3,6 +3,7 @@ package com.walid.videostudio
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.AtomicFile
 import org.json.JSONArray
@@ -14,6 +15,7 @@ import java.util.concurrent.Executors
 class Store(private val context: Context) {
     private val file = AtomicFile(File(context.filesDir, "projects.json"))
     private val images = File(context.filesDir, "images").apply { mkdirs() }
+    private val sounds = File(context.filesDir, "audio").apply { mkdirs() }
 
     // One shared thread: writes stay in order and off the UI thread; reads wait for pending writes.
     private companion object { val io = Executors.newSingleThreadExecutor() }
@@ -29,8 +31,9 @@ class Store(private val context: Context) {
                 val scenes = p.getJSONArray("scenes")
                 Project(p.getString("id"), p.getString("name"), List(scenes.length()) { j ->
                     val s = scenes.getJSONObject(j)
-                    Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"))
-                })
+                    Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"),
+                        s.optString("title"), s.optString("audio"), s.optLong("audioMs"))
+                }, p.optString("music"))
             }
         }.getOrElse {
             // Keep the unreadable file instead of overwriting it on the next save.
@@ -48,9 +51,10 @@ class Store(private val context: Context) {
         projects.forEach { p ->
             val scenes = JSONArray()
             p.scenes.forEach {
-                scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds))
+                scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds)
+                    .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs))
             }
-            array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes))
+            array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music))
         }
         val out = file.startWrite()
         try {
@@ -65,8 +69,29 @@ class Store(private val context: Context) {
     /** Removes images no project uses. Skipped if the projects file was ever unreadable. */
     fun deleteUnusedImages(projects: List<Project>) {
         if (!file.baseFile.exists() || File(context.filesDir, "projects.bad.json").exists()) return
-        val used = projects.flatMap { p -> p.scenes.map { it.image } }.toSet()
-        images.listFiles()?.filter { it.absolutePath !in used }?.forEach { it.delete() }
+        val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio) } + p.music }.toSet()
+        (images.listFiles().orEmpty() + sounds.listFiles().orEmpty())
+            .filter { it.absolutePath !in used }.forEach { it.delete() }
+    }
+
+    /** Copies a picked audio file and returns its path and length. Fails if it has no readable length. */
+    fun importAudio(uri: Uri): Pair<String, Long> {
+        val target = File(sounds, UUID.randomUUID().toString())
+        checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+            target.outputStream().use { input.copyTo(it) }
+        }
+        val meta = MediaMetadataRetriever()
+        try {
+            meta.setDataSource(target.absolutePath)
+            val ms = meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0
+            check(ms > 0)
+            return target.absolutePath to ms
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        } finally {
+            meta.release()
+        }
     }
 
     /** Copies a picked image into app storage, scaled down to protect memory. */
