@@ -96,4 +96,22 @@ class UiTest {
         compose.onNodeWithText("ضيف").performClick()
         compose.waitUntil(10_000) { store.load().single().scenes.size == 3 }
     }
+
+    @Test fun addsAndStretchesTextOnTimeline() {
+        val store = seed()
+        open()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("🎞 الخط الزمني (المونتاج)"))
+        compose.onNodeWithText("🎞 الخط الزمني (المونتاج)").performClick()
+        compose.onNodeWithText("+ نص").performScrollTo().performClick()
+        compose.waitForIdle()
+        val before = store.load().single().texts.single()
+        compose.onNodeWithTag("end-text-${before.id}", useUnmergedTree = true).performTouchInput {
+            swipeRight(startX = centerX, endX = centerX + 120f, durationMillis = 400)
+        }
+        compose.waitForIdle()
+        val after = store.load().single().texts.single()
+        org.junit.Assert.assertTrue("${before.durationMs} -> ${after.durationMs}", after.durationMs > before.durationMs + 300)
+        compose.onNodeWithText("رجوع").performClick()
+        compose.onNodeWithText("+ صور").assertExists()
+    }
 }

@@ -20,8 +20,10 @@ data class Project(val id: String, val name: String, val scenes: List<Scene> = e
     val musicVolume: Int = 60,
     val textSize: Int = 1, val textPlace: Int = 0, val textBox: Boolean = false,
     /** 1: gold light, dark edges, drifting dust and an animated title. */
-    val effects: Int = 0
+    val effects: Int = 0,
+    val texts: List<TextItem> = emptyList(), val clips: List<Clip> = emptyList()
 ) {
+    val totalMs: Long get() = scenes.sumOf { it.durationUs } / 1000
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
     val height: Int get() = intArrayOf(1920, 1080, 1080)[aspect] * (if (hd) 3 else 2) / 3
 }
@@ -200,4 +202,62 @@ fun titleStartMs(scene: Scene): Long = when (scene.titleTime) {
     2 -> 1000
     3 -> maxOf(0, scene.durationMs - 2000)
     else -> 0
+}
+
+/** A free text on the timeline. x and y are the centre, as fractions of the picture. */
+data class TextItem(
+    val id: String, val text: String, val startMs: Long, val durationMs: Long = 3000,
+    val x: Float = 0.5f, val y: Float = 0.4f, val size: Int = 1, val color: Int = 0, val anim: Int = 1
+)
+
+/** A piece of an audio file on the timeline: it plays durationMs of the file, starting at trimMs. */
+data class Clip(
+    val id: String, val path: String, val startMs: Long, val durationMs: Long, val sourceMs: Long,
+    val trimMs: Long = 0, val volume: Int = 100, val fadeInMs: Long = 0, val fadeOutMs: Long = 0
+)
+
+val ITEM_SIZE_NAMES = listOf("صغير", "وسط", "كبير", "ضخم")
+val ITEM_COLOR_NAMES = listOf("أبيض", "ذهبي", "أحمر", "أخضر", "أزرق", "أسود")
+val ITEM_ANIM_NAMES = listOf("من غير", "ظهور ناعم", "طلوع من تحت", "تكبير")
+val FADE_STEPS = listOf(0L, 500L, 1000L, 2000L)
+const val MIN_ITEM_MS = 200L
+
+fun TextItem.movedBy(ms: Long) = copy(startMs = maxOf(0, startMs + ms))
+fun TextItem.stretched(ms: Long) = copy(durationMs = maxOf(MIN_ITEM_MS, durationMs + ms))
+
+fun Clip.movedBy(ms: Long) = copy(startMs = maxOf(0, startMs + ms))
+
+/** Drags the end of a clip; it cannot run past the end of its file. */
+fun Clip.stretched(ms: Long) = copy(durationMs = (durationMs + ms).coerceIn(MIN_ITEM_MS, maxOf(MIN_ITEM_MS, sourceMs - trimMs)))
+
+/** Drags the start of a clip: the sound that remains stays at the same moment. */
+fun Clip.trimmedStart(ms: Long): Clip {
+    val d = ms.coerceIn(maxOf(-trimMs, -startMs), maxOf(0, durationMs - MIN_ITEM_MS))
+    return copy(startMs = startMs + d, trimMs = trimMs + d, durationMs = durationMs - d)
+}
+
+/** Two halves that play exactly what the clip played. Null if the point is too close to an edge. */
+fun Clip.splitAt(timeMs: Long, newId: String): Pair<Clip, Clip>? {
+    val at = timeMs - startMs
+    if (at < MIN_ITEM_MS || durationMs - at < MIN_ITEM_MS) return null
+    return copy(durationMs = at, fadeOutMs = 0) to
+        copy(id = newId, startMs = timeMs, trimMs = trimMs + at, durationMs = durationMs - at, fadeInMs = 0)
+}
+
+/** 0..1 for the fades of a clip, `atMs` after its start. */
+fun Clip.fadeAt(atMs: Float): Float {
+    var k = 1f
+    if (fadeInMs > 0) k = minOf(k, atMs / fadeInMs)
+    if (fadeOutMs > 0) k = minOf(k, (durationMs - atMs) / fadeOutMs)
+    return k.coerceIn(0f, 1f)
+}
+
+/** Which scene is on screen at a time, and how far into it. */
+fun sceneAt(scenes: List<Scene>, timeMs: Long): Pair<Int, Long> {
+    var start = 0L
+    scenes.forEachIndexed { i, s ->
+        if (timeMs < start + s.durationMs || i == scenes.lastIndex) return i to (timeMs - start).coerceIn(0, s.durationMs)
+        start += s.durationMs
+    }
+    return 0 to 0L
 }

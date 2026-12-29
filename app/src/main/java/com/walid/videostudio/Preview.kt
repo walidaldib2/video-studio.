@@ -22,17 +22,26 @@ import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private class Shot(val image: Bitmap, val captions: Captions, val leaving: Bitmap?)
+class Shot(val image: Bitmap, val captions: Captions, val leaving: Bitmap?)
+
+/** Everything needed to draw one scene. Heavy: call off the main thread. */
+@UnstableApi
+fun loadShot(project: Project, i: Int): Shot {
+    val scene = project.scenes[i]
+    val moving = scene.transition == DISSOLVE || scene.transition == SLIDE
+    return Shot(sceneBitmap(scene, project), Captions(scene, project),
+        if (i > 0 && moving) lastFrame(project.scenes[i - 1], i - 1, project) else null)
+}
 
 /** Plays the project on screen with the same camera moves, text, fades and sound as the export. */
 @UnstableApi
 @Composable
-fun Preview(project: Project, onClose: () -> Unit) {
+fun Preview(project: Project, startMs: Long = 0, onClose: () -> Unit) {
     val context = LocalContext.current
     BackHandler(onBack = onClose)
     var index by remember { mutableIntStateOf(0) }
     var shot by remember { mutableStateOf<Shot?>(null) }
-    var timeMs by remember { mutableLongStateOf(0L) }
+    var timeMs by remember { mutableLongStateOf(startMs) }
     var error by remember { mutableStateOf("") }
     val starts = remember(project) { project.scenes.runningFold(0L) { sum, s -> sum + s.durationMs } }
     val total = starts.last()
@@ -48,20 +57,14 @@ fun Preview(project: Project, onClose: () -> Unit) {
                 val i = (starts.indexOfLast { it <= timeMs }).coerceIn(0, project.scenes.lastIndex)
                 if (i != loaded) {
                     val scene = project.scenes[i]
-                    shot = withContext(Dispatchers.IO) {
-                        val moving = scene.transition == DISSOLVE || scene.transition == SLIDE
-                        Shot(
-                            sceneBitmap(scene, project),
-                            Captions(scene, project),
-                            if (i > 0 && moving) lastFrame(project.scenes[i - 1], i - 1, project) else null
-                        )
-                    }
+                    shot = withContext(Dispatchers.IO) { loadShot(project, i) }
                     loaded = i
                     index = i
                 }
                 if (begin == 0L) {
+                    player?.seekTo(timeMs, MediaPlayer.SEEK_CLOSEST)
                     player?.start()
-                    begin = withFrameMillis { it }
+                    begin = withFrameMillis { it } - timeMs
                 }
                 val now = withFrameMillis { it }
                 timeMs = if (player?.isPlaying == true) player.currentPosition.toLong() else now - begin
@@ -84,43 +87,45 @@ fun Preview(project: Project, onClose: () -> Unit) {
             Modifier.weight(1f).fillMaxWidth().wrapContentSize()
                 .aspectRatio(project.width.toFloat() / project.height, matchHeightConstraintsFirst = project.aspect == 0)
         ) {
-            val current = shot
-            val atmosphere = remember(project) { if (project.effects == 1) Atmosphere(project.width, project.height) else null }
-            if (current != null) Canvas(Modifier.fillMaxSize()) {
-                val scene = project.scenes[index]
-                val local = (timeMs - starts[index]).coerceIn(0, scene.durationMs)
-                val frame = frameFor(scene, index, local.toFloat() / scene.durationMs)
-                val next = project.scenes.getOrNull(index + 1)
-                val light = brightness(scene, next, local * 1000, scene.durationMs * 1000)
-                val image = current.image
-                val full = IntSize(size.width.toInt(), size.height.toInt())
-                clipRect {
-                    withTransform({
-                        translate(frame.dx * size.width / 2, -frame.dy * size.height / 2)
-                        scale(frame.scale, frame.scale, center)
-                    }) {
-                        drawImage(
-                            image.asImageBitmap(),
-                            dstSize = full
-                        )
-                    }
-                    drawImage(current.captions.at(local.toFloat() / scene.durationMs).asImageBitmap(), dstSize = full)
-                    val p = ease(local * 1000f / TRANSITION_US)
-                    val leaving = current.leaving
-                    if (leaving != null && p < 1f) drawImage(
-                        leaving.asImageBitmap(),
-                        dstOffset = IntOffset(if (scene.transition == SLIDE) (-p * size.width).toInt() else 0, 0),
-                        dstSize = full,
-                        alpha = if (scene.transition == DISSOLVE) 1f - p else 1f
-                    )
-                    atmosphere?.let { drawImage(it.at(timeMs / 1000f).asImageBitmap(), dstSize = full) }
-                    drawRect(Color.Black, alpha = 1f - light)
-                }
-            }
+            shot?.let { Stage(project, it, index, (timeMs - starts[index]), timeMs, atmosphere, texts) }
         }
         if (error.isNotEmpty()) Text(error, color = Color.White)
         else if (shot == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         LinearProgressIndicator(progress = { if (total > 0) timeMs.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth())
         Button(onClose, Modifier.fillMaxWidth()) { Text("إغلاق المعاينة") }
+    }
+}
+
+/** One frame of the video, drawn the same way for the preview and the timeline. */
+@UnstableApi
+@Composable
+fun Stage(project: Project, shot: Shot, index: Int, localMs: Long, timeMs: Long, atmosphere: Atmosphere?, texts: TextLayer) {
+    Canvas(Modifier.fillMaxSize()) {
+        val scene = project.scenes.getOrNull(index) ?: return@Canvas
+        val local = localMs.coerceIn(0, scene.durationMs)
+        val frame = frameFor(scene, index, local.toFloat() / scene.durationMs)
+        val next = project.scenes.getOrNull(index + 1)
+        val light = brightness(scene, next, local * 1000, scene.durationMs * 1000)
+        val full = IntSize(size.width.toInt(), size.height.toInt())
+        clipRect {
+            withTransform({
+                translate(frame.dx * size.width / 2, -frame.dy * size.height / 2)
+                scale(frame.scale, frame.scale, center)
+            }) {
+                drawImage(shot.image.asImageBitmap(), dstSize = full)
+            }
+            drawImage(shot.captions.at(local.toFloat() / scene.durationMs).asImageBitmap(), dstSize = full)
+            val p = ease(local * 1000f / TRANSITION_US)
+            val leaving = shot.leaving
+            if (leaving != null && p < 1f) drawImage(
+                leaving.asImageBitmap(),
+                dstOffset = IntOffset(if (scene.transition == SLIDE) (-p * size.width).toInt() else 0, 0),
+                dstSize = full,
+                alpha = if (scene.transition == DISSOLVE) 1f - p else 1f
+            )
+            if (project.texts.isNotEmpty()) drawImage(texts.at(timeMs).asImageBitmap(), dstSize = full)
+            atmosphere?.let { drawImage(it.at(timeMs / 1000f).asImageBitmap(), dstSize = full) }
+            drawRect(Color.Black, alpha = 1f - light)
+        }
     }
 }

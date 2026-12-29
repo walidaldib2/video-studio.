@@ -20,6 +20,9 @@ class Store(private val context: Context) {
     // One shared thread: writes stay in order and off the UI thread; reads wait for pending writes.
     private companion object { val io = Executors.newSingleThreadExecutor() }
 
+    private fun JSONArray?.objects(): List<JSONObject> =
+        if (this == null) emptyList() else List(length()) { getJSONObject(it) }
+
     fun load(): List<Project> = io.submit<List<Project>> { read() }.get()
 
     private fun read(): List<Project> {
@@ -38,7 +41,17 @@ class Store(private val context: Context) {
                         s.optLong("audioStartMs"), s.optInt("titleTime"), s.optInt("sfx"))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
-                    p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"))
+                    p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"),
+                    p.optJSONArray("texts").objects().map {
+                        TextItem(it.getString("id"), it.getString("text"), it.getLong("startMs"), it.getLong("durationMs"),
+                            it.optDouble("x", 0.5).toFloat(), it.optDouble("y", 0.4).toFloat(),
+                            it.optInt("size", 1), it.optInt("color"), it.optInt("anim", 1))
+                    },
+                    p.optJSONArray("clips").objects().map {
+                        Clip(it.getString("id"), it.getString("path"), it.getLong("startMs"), it.getLong("durationMs"),
+                            it.getLong("sourceMs"), it.optLong("trimMs"), it.optInt("volume", 100),
+                            it.optLong("fadeInMs"), it.optLong("fadeOutMs"))
+                    })
             }
         }.getOrElse {
             // Keep the unreadable file instead of overwriting it on the next save.
@@ -64,7 +77,21 @@ class Store(private val context: Context) {
             }
             array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)
-                .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox).put("effects", p.effects))
+                .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox).put("effects", p.effects)
+                .put("texts", JSONArray().apply {
+                    p.texts.forEach {
+                        put(JSONObject().put("id", it.id).put("text", it.text).put("startMs", it.startMs)
+                            .put("durationMs", it.durationMs).put("x", it.x.toDouble()).put("y", it.y.toDouble())
+                            .put("size", it.size).put("color", it.color).put("anim", it.anim))
+                    }
+                })
+                .put("clips", JSONArray().apply {
+                    p.clips.forEach {
+                        put(JSONObject().put("id", it.id).put("path", it.path).put("startMs", it.startMs)
+                            .put("durationMs", it.durationMs).put("sourceMs", it.sourceMs).put("trimMs", it.trimMs)
+                            .put("volume", it.volume).put("fadeInMs", it.fadeInMs).put("fadeOutMs", it.fadeOutMs))
+                    }
+                }))
         }
         val out = file.startWrite()
         try {
@@ -88,7 +115,7 @@ class Store(private val context: Context) {
     /** Removes images no project uses. Skipped if the projects file was ever unreadable. */
     fun deleteUnusedImages(projects: List<Project>) {
         if (!file.baseFile.exists() || File(context.filesDir, "projects.bad.json").exists()) return
-        val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio) } + p.music }.toSet()
+        val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio) } + p.music + p.clips.map { it.path } }.toSet()
         listOf(images, sounds).flatMap { it.listFiles()?.toList() ?: emptyList() }
             .filter { it.absolutePath !in used }.forEach { it.delete() }
     }

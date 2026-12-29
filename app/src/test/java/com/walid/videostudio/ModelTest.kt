@@ -97,4 +97,24 @@ class ModelTest {
             org.junit.Assert.assertEquals(2, after.aspect)
         }
     }
+
+    @Test fun clipEditsKeepSoundInPlace() {
+        val clip = Clip("c", "f", 1000, 4000, 6000, trimMs = 500)
+        val cut = clip.trimmedStart(700)
+        org.junit.Assert.assertEquals(listOf(1700L, 1200L, 3300L), listOf(cut.startMs, cut.trimMs, cut.durationMs))
+        org.junit.Assert.assertEquals(500L, clip.trimmedStart(-5000).startMs)
+        org.junit.Assert.assertEquals(5500L, clip.stretched(9000).durationMs)
+        val (a, b) = clip.splitAt(2500, "d")!!
+        org.junit.Assert.assertEquals(a.trimMs + a.durationMs, b.trimMs)
+        org.junit.Assert.assertEquals(clip.durationMs, a.durationMs + b.durationMs)
+        org.junit.Assert.assertNull(clip.splitAt(1050, "d"))
+        org.junit.Assert.assertEquals(0.5f, clip.copy(fadeInMs = 1000).fadeAt(500f), 0.001f)
+    }
+
+    @Test fun findsSceneAtTime() {
+        val scenes = listOf(Scene("a", "", seconds = 2), Scene("b", "", seconds = 3))
+        org.junit.Assert.assertEquals(0 to 1999L, sceneAt(scenes, 1999))
+        org.junit.Assert.assertEquals(1 to 0L, sceneAt(scenes, 2000))
+        org.junit.Assert.assertEquals(1 to 3000L, sceneAt(scenes, 9000))
+    }
 }

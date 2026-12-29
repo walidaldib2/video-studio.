@@ -119,6 +119,21 @@ private class CaptionOverlay(private val scene: Scene, private val project: Proj
     }
 }
 
+@UnstableApi
+private class FreeTexts(private val project: Project, private val startUs: Long) : BitmapOverlay() {
+    private val clock = Clock()
+    private var layer: TextLayer? = null
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val current = layer ?: TextLayer(project).also { layer = it }
+        return current.at((startUs + clock.since(presentationTimeUs)) / 1000)
+    }
+
+    override fun release() {
+        super.release()
+        layer = null
+    }
+}
+
 /** Light and dust above everything, timed from the start of the whole video so it never jumps. */
 @UnstableApi
 private class Dust(private val project: Project, private val startUs: Long) : BitmapOverlay() {
@@ -308,6 +323,10 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
                 overlays.add(Leaving({ lastFrame(project.scenes[index - 1], index - 1, project) }, scene.transition))
             }
             if (project.effects == 1) overlays.add(Dust(project, project.scenes.take(index).sumOf { it.durationUs }))
+            val startUs = project.scenes.take(index).sumOf { it.durationUs }
+            if (project.texts.any { it.startMs * 1000 < startUs + durationUs && (it.startMs + it.durationMs) * 1000 > startUs }) {
+                overlays.add(FreeTexts(project, startUs))
+            }
             if (overlays.isNotEmpty()) add(OverlayEffect(ImmutableList.copyOf(overlays)))
             add(Fade(scene, project.scenes.getOrNull(index + 1), durationUs))
         }

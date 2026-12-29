@@ -182,6 +182,7 @@ class MainActivity : ComponentActivity() {
         }
 
         var previewing by remember { mutableStateOf(false) }
+        var timeline by rememberSaveable { mutableStateOf(false) }
         var templates by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Template?>(null) }
         var ending by remember { mutableStateOf(false) }
@@ -191,6 +192,10 @@ class MainActivity : ComponentActivity() {
         var script by rememberSaveable { mutableStateOf("") }
         var expanded by rememberSaveable { mutableStateOf("") }
         val clipboard = LocalClipboardManager.current
+        if (timeline && project.scenes.isNotEmpty()) {
+            Timeline(store, project, change) { timeline = false }
+            return
+        }
         if (previewing) {
             Preview(project) { previewing = false }
             return
@@ -479,6 +484,7 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton({ scripting = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("سكريبت") }
                         OutlinedButton({ previewing = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("▶ معاينة") }
                     }
+                    Button({ timeline = true }, Modifier.fillMaxWidth(), enabled = !busy && project.scenes.isNotEmpty()) { Text("🎞 الخط الزمني (المونتاج)") }
                     OutlinedButton({ templates = true }, Modifier.fillMaxWidth(), enabled = !busy && project.scenes.isNotEmpty()) { Text("✨ قوالب جاهزة") }
                     OutlinedButton({ ending = true }, Modifier.fillMaxWidth(), enabled = !busy && project.scenes.isNotEmpty()) { Text("🎬 كارت الختام") }
                     TextButton({ settings = true }, enabled = !busy) { Text("⚙ إعدادات الفيديو (المقاس والفلتر والترجمة)") }

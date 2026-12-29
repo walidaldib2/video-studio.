@@ -129,7 +129,7 @@ fun writeWav(file: File, samples: ShortArray) {
 
 /** Voice clips at their scene's start, music looped underneath. Null when there is no sound. */
 fun buildSoundtrack(context: Context, project: Project): File? {
-    if (project.music.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 }) return null
+    if (project.music.isEmpty() && project.clips.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 }) return null
     val perFrame = SAMPLE_RATE / FPS // exact, so sound and picture cannot drift apart
     val pairs = project.scenes.sumOf { it.frames } * perFrame
     val mix = ShortArray(pairs * 2)
@@ -156,6 +156,17 @@ fun buildSoundtrack(context: Context, project: Project): File? {
         }
         if (scene.sfx != 0) mixInto(mix, soundEffect(scene.sfx), start)
         start += length
+    }
+    for (clip in project.clips) {
+        val at = (clip.startMs * SAMPLE_RATE / 1000).toInt()
+        if (at >= pairs) continue
+        val skip = (clip.trimMs * SAMPLE_RATE / 1000).toInt() * 2
+        val wanted = minOf((clip.durationMs * SAMPLE_RATE / 1000).toInt(), pairs - at) * 2
+        val source = decode(clip.path, skip + wanted)
+        if (source.size <= skip) continue
+        val part = source.copyOfRange(skip, minOf(source.size, skip + wanted))
+        for (i in part.indices) part[i] = (part[i] * clip.fadeAt((i / 2) * 1000f / SAMPLE_RATE)).toInt().toShort()
+        mixInto(mix, part, at * 2, clip.volume / 100f)
     }
     return File(context.cacheDir, "soundtrack.wav").also { writeWav(it, mix) }
 }

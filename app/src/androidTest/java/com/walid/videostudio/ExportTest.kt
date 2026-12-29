@@ -194,4 +194,48 @@ class ExportTest {
         assertTrue("moving dust $changed", changed > 20)
         meta.release()
     }
+
+    /** A timeline text and a timeline sound appear only during their own time, across a scene cut. */
+    @Test fun exportsTimelineTextAndSound() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val file = File(context.filesDir, "tl.jpg")
+        val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(0, 0, 200)) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val tone = File(context.filesDir, "tl.wav")
+        writeWav(tone, ShortArray(SAMPLE_RATE * 2 * 3) { n -> (9000 * kotlin.math.sin(n / 2 * 0.06)).toInt().toShort() })
+        val project = Project("tl", "ci-timeline",
+            listOf("1", "2").map { Scene(it, file.absolutePath, "", 2, transition = CUT, move = 4) }, hd = false,
+            texts = listOf(TextItem("t", "نص حر", 1500, 1500, y = 0.5f, size = 3, anim = 0)),
+            clips = listOf(Clip("c", tone.absolutePath, 2000, 1000, 3000)))
+        val latch = CountDownLatch(1)
+        var error: String? = null
+        val soundtrack = buildSoundtrack(context, project)
+        instrumentation.runOnMainSync {
+            export(context, project, prepareImages(context, project), soundtrack) { message, _ -> error = message; latch.countDown() }
+        }
+        assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
+        assertNull(error)
+        val meta = MediaMetadataRetriever()
+        meta.setDataSource(File(context.cacheDir, "export.mp4").absolutePath)
+        fun white(ms: Long): Int {
+            val f = meta.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+            var count = 0
+            for (y in f.height * 4 / 10 until f.height * 6 / 10 step 2) for (x in 0 until f.width step 2) {
+                if (Color.red(f.getPixel(x, y)) > 200 && Color.green(f.getPixel(x, y)) > 200) count++
+            }
+            return count
+        }
+        assertTrue("before ${white(700)}", white(700) < 10)
+        assertTrue("first scene ${white(1800)}", white(1800) > 50)
+        assertTrue("second scene ${white(2600)}", white(2600) > 50)
+        assertTrue("after ${white(3500)}", white(3500) < 10)
+        meta.release()
+        val sound = decode(File(context.cacheDir, "export.mp4").absolutePath, SAMPLE_RATE * 2 * 5)
+        fun peak(fromMs: Int, toMs: Int) =
+            (fromMs * SAMPLE_RATE / 500 until minOf(sound.size, toMs * SAMPLE_RATE / 500)).maxOf { kotlin.math.abs(sound[it].toInt()) }
+        assertTrue("silent before ${peak(200, 1700)}", peak(200, 1700) < 500)
+        assertTrue("clip ${peak(2200, 2800)}", peak(2200, 2800) > 5000)
+        assertTrue("silent after ${peak(3300, 3800)}", peak(3300, 3800) < 500)
+    }
 }
