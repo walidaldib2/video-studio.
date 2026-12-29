@@ -380,7 +380,7 @@ class MainActivity : ComponentActivity() {
         var dragY by remember { mutableFloatStateOf(0f) }
         val latest by rememberUpdatedState(project)
         val gap = with(LocalDensity.current) { 8.dp.toPx() }
-        // Swaps the dragged card with a neighbour once it passes half of that neighbour.
+        // Swaps once past the midpoint, gap included, so a swap is not undone by the next movement.
         fun dragBy(id: String, delta: Float) {
             dragY += delta
             val from = latest.scenes.indexOfFirst { it.id == id }
@@ -389,7 +389,9 @@ class MainActivity : ComponentActivity() {
             val neighbour = latest.scenes.getOrNull(to)
             // A neighbour that is off screen is assumed to be as tall as the dragged card.
             val other = visible.find { it.key == neighbour?.id }?.size ?: visible.find { it.key == id }?.size
-            if (neighbour != null && other != null && kotlin.math.abs(dragY) > other / 2f) {
+            if (neighbour != null && other != null && kotlin.math.abs(dragY) > (other + gap) / 2f) {
+                // Keep the scroll position: LazyColumn would otherwise follow the first visible card.
+                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
                 change { it.copy(scenes = it.scenes.moved(from, to)) }
                 dragY -= if (to > from) other + gap else -(other + gap)
             }
