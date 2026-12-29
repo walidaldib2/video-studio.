@@ -71,8 +71,6 @@ class UiTest {
             up()
         }
         compose.waitForIdle()
-        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("logcat -d -s VSDRAG")
-        val log = android.os.ParcelFileDescriptor.AutoCloseInputStream(shell).bufferedReader().readText()
-        assertEquals(log.lines().filter { "VSDRAG" in it }.joinToString(" | ") { it.substringAfter("VSDRAG  : ").substringBefore(" items=") }, listOf("b", "a"), store.load().single().scenes.map { it.id })
+        assertEquals(listOf("b", "a"), store.load().single().scenes.map { it.id })
     }
 }

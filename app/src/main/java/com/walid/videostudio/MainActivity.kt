@@ -381,18 +381,20 @@ class MainActivity : ComponentActivity() {
         val latest by rememberUpdatedState(project)
         val gap = with(LocalDensity.current) { 8.dp.toPx() }
         // Swaps once past the midpoint, gap included, so a swap is not undone by the next movement.
+        // The order as of the last swap: several touch events can arrive before the screen redraws.
+        var order by remember { mutableStateOf(emptyList<Scene>()) }
         fun dragBy(id: String, delta: Float) {
             dragY += delta
-            val from = latest.scenes.indexOfFirst { it.id == id }
+            val from = order.indexOfFirst { it.id == id }
             val to = if (dragY > 0) from + 1 else from - 1
             val visible = listState.layoutInfo.visibleItemsInfo
-            val neighbour = latest.scenes.getOrNull(to)
+            val neighbour = order.getOrNull(to)
             // A neighbour that is off screen is assumed to be as tall as the dragged card.
             val other = visible.find { it.key == neighbour?.id }?.size ?: visible.find { it.key == id }?.size
-            android.util.Log.d("VSDRAG", "d=$dragY from=$from to=$to other=$other items=${visible.map { "${it.key}:${it.offset}:${it.size}" }}")
             if (neighbour != null && other != null && kotlin.math.abs(dragY) > (other + gap) / 2f) {
                 // Keep the scroll position: LazyColumn would otherwise follow the first visible card.
                 listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                order = order.moved(from, to)
                 change { it.copy(scenes = it.scenes.moved(from, to)) }
                 dragY -= if (to > from) other + gap else -(other + gap)
             }
@@ -455,9 +457,9 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.testTag("drag-${scene.id}").padding(12.dp)
                                             .pointerInput(scene.id, busy) {
                                                 if (!busy) detectDragGesturesAfterLongPress(
-                                                    onDragStart = { android.util.Log.d("VSDRAG", "start ${scene.id}"); dragging = scene.id; dragY = 0f },
+                                                    onDragStart = { order = latest.scenes; dragging = scene.id; dragY = 0f },
                                                     onDragEnd = { dragging = ""; dragY = 0f },
-                                                    onDragCancel = { android.util.Log.d("VSDRAG", "cancel"); dragging = ""; dragY = 0f }
+                                                    onDragCancel = { dragging = ""; dragY = 0f }
                                                 ) { pointer, amount -> pointer.consume(); dragBy(scene.id, amount.y) }
                                             }
                                     )
