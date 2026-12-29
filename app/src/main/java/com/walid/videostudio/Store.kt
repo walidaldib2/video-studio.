@@ -1,0 +1,71 @@
+package com.walid.videostudio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+class Store(private val context: Context) {
+    private val file = AtomicFile(File(context.filesDir, "projects.json"))
+    private val images = File(context.filesDir, "images").apply { mkdirs() }
+
+    fun load(): List<Project> {
+        if (!file.baseFile.exists()) return emptyList()
+        return runCatching {
+            val array = JSONArray(String(file.readFully()))
+            List(array.length()) { i ->
+                val p = array.getJSONObject(i)
+                val scenes = p.getJSONArray("scenes")
+                Project(p.getString("id"), p.getString("name"), List(scenes.length()) { j ->
+                    val s = scenes.getJSONObject(j)
+                    Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"))
+                })
+            }
+        }.getOrElse {
+            // Keep the unreadable file instead of overwriting it on the next save.
+            file.baseFile.copyTo(File(context.filesDir, "projects.bad.json"), overwrite = true)
+            emptyList()
+        }
+    }
+
+    fun save(projects: List<Project>) {
+        val array = JSONArray()
+        projects.forEach { p ->
+            val scenes = JSONArray()
+            p.scenes.forEach {
+                scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds))
+            }
+            array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes))
+        }
+        val out = file.startWrite()
+        try {
+            out.write(array.toString().toByteArray())
+            file.finishWrite(out)
+        } catch (e: Exception) {
+            file.failWrite(out)
+            throw e
+        }
+    }
+
+    /** Copies a picked image into app storage, scaled down to protect memory. */
+    fun importImage(uri: Uri): String {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val largest = maxOf(info.size.width, info.size.height)
+            if (largest > 2160) {
+                val k = 2160f / largest
+                decoder.setTargetSize((info.size.width * k).toInt(), (info.size.height * k).toInt())
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        val target = File(images, "${UUID.randomUUID()}.jpg")
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        bitmap.recycle()
+        return target.absolutePath
+    }
+}

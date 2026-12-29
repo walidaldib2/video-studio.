@@ -1,0 +1,223 @@
+package com.walid.videostudio
+
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+@UnstableApi
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val store = Store(applicationContext)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Box(Modifier.safeDrawingPadding()) { App(store) }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun App(store: Store) {
+        var projects by remember { mutableStateOf(store.load()) }
+        var openId by remember { mutableStateOf<String?>(null) }
+        fun update(next: List<Project>) {
+            projects = next
+            store.save(next)
+        }
+        val open = projects.find { it.id == openId }
+        if (open == null) {
+            ProjectList(projects, onOpen = { openId = it }, onCreate = { name ->
+                val p = Project(UUID.randomUUID().toString(), name)
+                update(projects + p)
+                openId = p.id
+            })
+        } else {
+            BackHandler { openId = null }
+            Editor(store, open) { change ->
+                update(projects.map { if (it.id == open.id) change(it) else it })
+            }
+        }
+    }
+
+    @Composable
+    private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit) {
+        var name by remember { mutableStateOf("") }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("VIDEO STUDIO", style = MaterialTheme.typography.headlineMedium)
+            OutlinedTextField(name, { name = it }, label = { Text("اسم المشروع الجديد") }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = { onCreate(name.trim()); name = "" }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text("إنشاء مشروع")
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(projects, key = { _, p -> p.id }) { _, p ->
+                    Card(Modifier.fillMaxWidth().clickable { onOpen(p.id) }) {
+                        Text("${p.name} — ${p.scenes.size} مشهد", Modifier.padding(16.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Editor(store: Store, project: Project, change: ((Project) -> Project) -> Unit) {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var busy by remember { mutableStateOf(false) }
+        var transformer by remember { mutableStateOf<Transformer?>(null) }
+        var progress by remember { mutableIntStateOf(0) }
+        var message by remember { mutableStateOf("") }
+        var replacing by rememberSaveableString()
+
+        // Block leaving the editor while a long operation runs.
+        BackHandler(enabled = busy) {}
+
+        DisposableEffect(Unit) {
+            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+
+        val addImages = rememberLauncherForActivityResult(PickMultipleVisualMedia(50)) { uris ->
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch {
+                busy = true
+                val scenes = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching { Scene(UUID.randomUUID().toString(), store.importImage(uri)) }.getOrNull()
+                    }
+                }
+                change { it.copy(scenes = it.scenes + scenes) }
+                if (scenes.size < uris.size) message = "تعذر فتح ${uris.size - scenes.size} صورة"
+                busy = false
+            }
+        }
+        val replaceImage = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+            val id = replacing
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                busy = true
+                val path = withContext(Dispatchers.IO) { runCatching { store.importImage(uri) }.getOrNull() }
+                if (path == null) message = "تعذر فتح الصورة"
+                else change { p -> p.copy(scenes = p.scenes.map { if (it.id == id) it.copy(image = path) else it }) }
+                busy = false
+            }
+        }
+        val imagesOnly = PickVisualMediaRequest(PickVisualMedia.ImageOnly)
+
+        LaunchedEffect(transformer) {
+            val holder = ProgressHolder()
+            while (transformer != null) {
+                if (transformer?.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) progress = holder.progress
+                delay(300)
+            }
+        }
+
+        fun setScene(id: String, edit: (Scene) -> Scene) =
+            change { p -> p.copy(scenes = p.scenes.map { if (it.id == id) edit(it) else it }) }
+
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(project.name, style = MaterialTheme.typography.headlineSmall)
+            Button(onClick = { addImages.launch(imagesOnly) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("إضافة صور")
+            }
+            Button(
+                onClick = {
+                    busy = true
+                    progress = 0
+                    message = ""
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    fun finish(error: String?) {
+                        busy = false
+                        transformer = null
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        message = error?.let { "فشل التصدير: $it" } ?: "تم الحفظ في Movies/VideoStudio"
+                    }
+                    runCatching { export(context.applicationContext, project, ::finish) }
+                        .onSuccess { transformer = it }
+                        .onFailure { finish(it.message) }
+                },
+                enabled = !busy && project.scenes.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("تصدير الفيديو 9:16") }
+            if (transformer != null) {
+                Text("جاري التصدير $progress% — خلي التطبيق مفتوح")
+                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+            }
+            if (message.isNotEmpty()) Text(message)
+
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(project.scenes, key = { _, s -> s.id }) { i, scene ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("مشهد ${i + 1}")
+                            Thumbnail(scene.image)
+                            OutlinedTextField(
+                                scene.text, { v -> setScene(scene.id) { it.copy(text = v) } },
+                                label = { Text("نص المشهد") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton({ setScene(scene.id) { it.copy(seconds = (it.seconds - 1).coerceAtLeast(1)) } }, enabled = !busy) { Text("−") }
+                                Text("${scene.seconds} ث")
+                                TextButton({ setScene(scene.id) { it.copy(seconds = (it.seconds + 1).coerceAtMost(30)) } }, enabled = !busy) { Text("+") }
+                            }
+                            Row {
+                                TextButton({ change { it.copy(scenes = it.scenes.moved(i, i - 1)) } }, enabled = !busy && i > 0) { Text("لفوق") }
+                                TextButton({ change { it.copy(scenes = it.scenes.moved(i, i + 1)) } }, enabled = !busy && i < project.scenes.lastIndex) { Text("لتحت") }
+                                TextButton({ replacing = scene.id; replaceImage.launch(imagesOnly) }, enabled = !busy) { Text("تغيير") }
+                                TextButton({ change { p -> p.copy(scenes = p.scenes.filterNot { it.id == scene.id }) } }, enabled = !busy) { Text("حذف") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun rememberSaveableString() =
+        androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+
+    @Composable
+    private fun Thumbnail(path: String) {
+        val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
+            value = withContext(Dispatchers.IO) {
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })
+            }
+        }
+        bitmap?.let {
+            Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
+        }
+    }
+}
