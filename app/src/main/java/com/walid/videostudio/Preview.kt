@@ -87,6 +87,8 @@ fun Preview(project: Project, startMs: Long = 0, onClose: () -> Unit) {
             Modifier.weight(1f).fillMaxWidth().wrapContentSize()
                 .aspectRatio(project.width.toFloat() / project.height, matchHeightConstraintsFirst = project.aspect == 0)
         ) {
+            val atmosphere = remember(project) { if (project.effects == 1) Atmosphere(project.width, project.height) else null }
+            val texts = remember(project) { TextLayer(project) }
             shot?.let { Stage(project, it, index, (timeMs - starts[index]), timeMs, atmosphere, texts) }
         }
         if (error.isNotEmpty()) Text(error, color = Color.White)
