@@ -238,4 +238,79 @@ class ExportTest {
         assertTrue("clip ${peak(2200, 2800)}", peak(2200, 2800) > 5000)
         assertTrue("silent after ${peak(3300, 3800)}", peak(3300, 3800) < 500)
     }
+
+    private fun quarters(context: android.content.Context, name: String, colors: List<Int>): String {
+        val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        colors.forEachIndexed { i, c ->
+            val x = (i % 2) * 360f
+            val y = (i / 2) * 640f
+            canvas.drawRect(x, y, x + 360f, y + 640f, Paint().apply { color = c })
+        }
+        val file = File(context.filesDir, name)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        return file.absolutePath
+    }
+
+    private fun exportNow(context: android.content.Context, project: Project): MediaMetadataRetriever {
+        val latch = CountDownLatch(1)
+        var error: String? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            export(context, project, prepareImages(context, project), null) { message, _ -> error = message; latch.countDown() }
+        }
+        assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
+        assertNull(error)
+        return MediaMetadataRetriever().apply { setDataSource(File(context.cacheDir, "export.mp4").absolutePath) }
+    }
+
+    /** Share of sampled points whose colours differ clearly. */
+    private fun difference(a: Bitmap, b: Bitmap): Float {
+        var different = 0
+        var all = 0
+        for (y in 2 until a.height step 16) for (x in 2 until a.width step 16) {
+            val p = a.getPixel(x, y)
+            val q = b.getPixel(x * b.width / a.width, y * b.height / a.height)
+            all++
+            if (kotlin.math.abs(Color.red(p) - Color.red(q)) + kotlin.math.abs(Color.green(p) - Color.green(q)) +
+                kotlin.math.abs(Color.blue(p) - Color.blue(q)) > 150) different++
+        }
+        return different.toFloat() / all
+    }
+
+    /** A turned, zoomed and moved picture must look in the file the way the screen drawing shows it. */
+    @Test fun turnedPictureMatchesPreview() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val image = quarters(context, "q.jpg", listOf(Color.RED, Color.GREEN, Color.BLUE, Color.WHITE))
+        val scene = Scene("1", image, "", 1, keys = listOf(Key(0f, zoom = 1.5f, x = 0.8f, y = -0.6f, rot = 20f)))
+        val project = Project("r", "ci-turn", listOf(scene), hd = false)
+        val expected = lastFrame(scene, 0, project)
+        val meta = exportNow(context, project)
+        val got = meta.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        val wrong = difference(expected, got)
+        assertTrue("different $wrong", wrong < 0.03f)
+        meta.release()
+    }
+
+    /** Every new transition is, halfway through, the same picture the preview draws. */
+    @Test fun transitionsMatchPreview() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val old = quarters(context, "o.jpg", listOf(Color.RED, Color.RED, Color.GREEN, Color.RED))
+        val new = quarters(context, "n.jpg", listOf(Color.BLUE, Color.BLUE, Color.BLUE, Color.WHITE))
+        val kinds = listOf(SLIDE_UP, WIPE, CIRCLE, ZOOM, SPIN)
+        // Each pair is: the old picture, then the new one entering with a transition.
+        val scenes = kinds.flatMapIndexed { i, kind ->
+            listOf(Scene("o$i", old, "", 1, move = 4, transition = CUT), Scene("n$i", new, "", 1, move = 4, transition = kind))
+        }
+        val project = Project("x", "ci-transitions", scenes, hd = false)
+        val meta = exportNow(context, project)
+        kinds.forEachIndexed { i, kind ->
+            val expected = sceneBitmap(scenes[i * 2 + 1], project)
+            // Frame 6 of 30 in the new scene: 0.2 s into a 0.4 s transition.
+            drawLeaving(Canvas(expected), lastFrame(scenes[i * 2], i * 2, project), kind, ease(0.5f))
+            val got = meta.getFrameAtTime((i * 2 + 1) * 1_000_000L + 200_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+            val wrong = difference(expected, got)
+            assertTrue("transition $kind different $wrong", wrong < 0.06f)
+        }
+        meta.release()
+    }
 }

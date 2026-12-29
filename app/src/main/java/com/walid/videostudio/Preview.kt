@@ -13,9 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
@@ -28,7 +29,7 @@ class Shot(val image: Bitmap, val captions: Captions, val leaving: Bitmap?)
 @UnstableApi
 fun loadShot(project: Project, i: Int): Shot {
     val scene = project.scenes[i]
-    val moving = scene.transition == DISSOLVE || scene.transition == SLIDE
+    val moving = scene.transition >= DISSOLVE
     return Shot(sceneBitmap(scene, project), Captions(scene, project),
         if (i > 0 && moving) lastFrame(project.scenes[i - 1], i - 1, project) else null)
 }
@@ -105,13 +106,14 @@ fun Stage(project: Project, shot: Shot, index: Int, localMs: Long, timeMs: Long,
     Canvas(Modifier.fillMaxSize()) {
         val scene = project.scenes.getOrNull(index) ?: return@Canvas
         val local = localMs.coerceIn(0, scene.durationMs)
-        val frame = frameFor(scene, index, local.toFloat() / scene.durationMs)
+        val frame = frameFor(scene, index, local.toFloat() / scene.durationMs, project.width.toFloat() / project.height)
         val next = project.scenes.getOrNull(index + 1)
         val light = brightness(scene, next, local * 1000, scene.durationMs * 1000)
         val full = IntSize(size.width.toInt(), size.height.toInt())
         clipRect {
             withTransform({
                 translate(frame.dx * size.width / 2, -frame.dy * size.height / 2)
+                rotate(frame.rot, center)
                 scale(frame.scale, frame.scale, center)
             }) {
                 drawImage(shot.image.asImageBitmap(), dstSize = full)
@@ -119,12 +121,15 @@ fun Stage(project: Project, shot: Shot, index: Int, localMs: Long, timeMs: Long,
             drawImage(shot.captions.at(local.toFloat() / scene.durationMs).asImageBitmap(), dstSize = full)
             val p = ease(local * 1000f / TRANSITION_US)
             val leaving = shot.leaving
-            if (leaving != null && p < 1f) drawImage(
-                leaving.asImageBitmap(),
-                dstOffset = IntOffset(if (scene.transition == SLIDE) (-p * size.width).toInt() else 0, 0),
-                dstSize = full,
-                alpha = if (scene.transition == DISSOLVE) 1f - p else 1f
-            )
+            if (leaving != null && p < 1f) drawIntoCanvas { canvas ->
+                // Same drawing as the export, scaled to the size on screen.
+                val native = canvas.nativeCanvas
+                native.save()
+                native.scale(size.width / leaving.width, size.height / leaving.height)
+                native.clipRect(0, 0, leaving.width, leaving.height)
+                drawLeaving(native, leaving, scene.transition, p, leaving.width, leaving.height)
+                native.restore()
+            }
             if (project.texts.isNotEmpty()) drawImage(texts.at(timeMs).asImageBitmap(), dstSize = full)
             atmosphere?.let { drawImage(it.at(timeMs / 1000f).asImageBitmap(), dstSize = full) }
             drawRect(Color.Black, alpha = 1f - light)

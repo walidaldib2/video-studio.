@@ -52,12 +52,16 @@ private class Clock {
 }
 
 @UnstableApi
-private class CameraMove(private val scene: Scene, private val index: Int, private val durationUs: Long) : MatrixTransformation {
+private class CameraMove(private val scene: Scene, private val index: Int, private val durationUs: Long, private val aspect: Float) : MatrixTransformation {
     private val clock = Clock()
     override fun getMatrix(presentationTimeUs: Long): Matrix {
-        val f = frameFor(scene, index, clock.since(presentationTimeUs).toFloat() / durationUs)
+        val f = frameFor(scene, index, clock.since(presentationTimeUs).toFloat() / durationUs, aspect)
         return Matrix().apply {
             postScale(f.scale, f.scale)
+            // Turn in real proportions; y points up here, so the angle is reversed.
+            postScale(aspect, 1f)
+            postRotate(-f.rot)
+            postScale(1f / aspect, 1f)
             postTranslate(f.dx, f.dy)
         }
     }
@@ -153,28 +157,32 @@ private class Dust(private val project: Project, private val startUs: Long) : Bi
     }
 }
 
-/** The previous scene's last frame, dissolving or sliding away over the new one. */
+/** The previous scene's last frame leaving over the new one. */
 @UnstableApi
 private class Leaving(private val make: () -> Bitmap, private val transition: Int) : BitmapOverlay() {
     private val clock = Clock()
     private var frame: Bitmap? = null
-    override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        clock.since(presentationTimeUs)
-        return frame ?: make().also { frame = it }
-    }
+    private var buffers: List<Bitmap> = emptyList()
+    private var next = 0
+    private var done = false
 
-    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val p = ease(clock.since(presentationTimeUs).toFloat() / TRANSITION_US)
-        val settings = OverlaySettings.Builder()
-        if (p >= 1f) settings.setAlphaScale(0f)
-        else if (transition == DISSOLVE) settings.setAlphaScale(1f - p)
-        else settings.setBackgroundFrameAnchor(-p, 0f).setOverlayFrameAnchor(p, 0f)
-        return settings.build()
+        val source = frame ?: make().also { frame = it }
+        if (buffers.isEmpty()) buffers = List(2) { Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888) }
+        // Once finished, keep returning the same empty picture.
+        if (done) return buffers[next]
+        next = 1 - next
+        done = p >= 1f
+        buffers[next].eraseColor(0)
+        drawLeaving(Canvas(buffers[next]), source, transition, p)
+        return buffers[next]
     }
 
     override fun release() {
         super.release()
         frame = null
+        buffers = emptyList()
     }
 }
 
@@ -205,9 +213,10 @@ fun lastFrame(scene: Scene, index: Int, project: Project): Bitmap {
     val h = project.height
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(result)
-    val f = frameFor(scene, index, 1f)
+    val f = frameFor(scene, index, 1f, w.toFloat() / h)
     canvas.save()
     canvas.translate(f.dx * w / 2, -f.dy * h / 2)
+    canvas.rotate(f.rot, w / 2f, h / 2f)
     canvas.scale(f.scale, f.scale, w / 2f, h / 2f)
     canvas.drawBitmap(image, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
     canvas.restore()
@@ -314,12 +323,12 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             .build()
         val effects = buildList<Effect> {
             add(Presentation.createForWidthAndHeight(project.width, project.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-            add(CameraMove(scene, index, durationUs))
+            add(CameraMove(scene, index, durationUs, project.width.toFloat() / project.height))
             val overlays = mutableListOf<TextureOverlay>()
             if (scene.title.isNotBlank() || scene.text.isNotBlank()) {
                 overlays.add(CaptionOverlay(scene, project))
             }
-            if (index > 0 && (scene.transition == DISSOLVE || scene.transition == SLIDE)) {
+            if (index > 0 && scene.transition >= DISSOLVE) {
                 overlays.add(Leaving({ lastFrame(project.scenes[index - 1], index - 1, project) }, scene.transition))
             }
             if (project.effects == 1) overlays.add(Dust(project, project.scenes.take(index).sumOf { it.durationUs }))

@@ -78,7 +78,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
         Box(Modifier.weight(1f).fillMaxWidth().wrapContentSize()
             .aspectRatio(project.width.toFloat() / project.height, matchHeightConstraintsFirst = project.aspect == 0)) {
             var shot by remember { mutableStateOf<Shot?>(null) }
-            val look = listOf(scene, project.scenes.getOrNull(index - 1), project.aspect, project.hd, project.filter,
+            val look = listOf(scene?.copy(keys = emptyList()), project.scenes.getOrNull(index - 1), project.aspect, project.hd, project.filter,
                 project.wordByWord, project.textSize, project.textPlace, project.textBox, project.effects)
             LaunchedEffect(look) {
                 if (scene != null) shot = runCatching { withContext(Dispatchers.IO) { loadShot(project, index) } }.getOrNull()
@@ -253,7 +253,40 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                         enabled = project.scenes.size > 1) { Text("امسح") }
                 }
                 Text("الحركة")
-                Chips(listOf("تلقائي") + MOVE_NAMES.drop(1), s.move + 1) { n -> edit { it.copy(move = n - 1) } }
+                Chips(listOf("تلقائي") + MOVE_NAMES.drop(1), if (s.keys.isEmpty()) s.move + 1 else -1) { n ->
+                    edit { it.copy(move = n - 1, keys = emptyList()) }
+                }
+                if (s.keys.isEmpty()) {
+                    OutlinedButton({ edit { it.copy(keys = listOf(Key(0f), Key(1f, zoom = 1.25f))) } }) { Text("حركة على مزاجي") }
+                } else {
+                    // Moving a slider changes the point at the red line, or makes one there.
+                    val start = project.scenes.take(at).sumOf { it.durationMs }
+                    val now = ((time - start).toFloat() / s.durationMs).coerceIn(0f, 1f)
+                    val pose = poseAt(s.keys, now)
+                    Text("نقاط الحركة (دوس على نقطة عشان تروحلها):")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        s.keys.forEach { k ->
+                            FilterChip(kotlin.math.abs(k.at - now) < KEY_GAP,
+                                { timeMs = start + (k.at * (s.durationMs - 1)).toLong() },
+                                { Text("%.1f ث".format(k.at * s.durationMs / 1000f)) })
+                        }
+                    }
+                    Text("تقريب")
+                    Slider(pose.zoom, { v -> edit { it.withKey(now) { k -> k.copy(zoom = v) } } }, valueRange = 1f..2.5f,
+                        modifier = Modifier.testTag("key-zoom"))
+                    Text("تدوير")
+                    Slider(pose.rot, { v -> edit { it.withKey(now) { k -> k.copy(rot = v) } } }, valueRange = -30f..30f)
+                    Text("يمين وشمال (بعد التقريب)")
+                    Slider(pose.x, { v -> edit { it.withKey(now) { k -> k.copy(x = v) } } }, valueRange = -1f..1f)
+                    Text("فوق وتحت (بعد التقريب)")
+                    Slider(pose.y, { v -> edit { it.withKey(now) { k -> k.copy(y = v) } } }, valueRange = -1f..1f)
+                    Row {
+                        TextButton({
+                            edit { sc -> sc.copy(keys = sc.keys.filterNot { kotlin.math.abs(it.at - now) < KEY_GAP }) }
+                        }) { Text("امسح النقطة دي") }
+                        TextButton({ edit { it.copy(keys = emptyList()) } }) { Text("الغي حركتي") }
+                    }
+                }
                 Text("الانتقال")
                 Chips(TRANSITION_NAMES, s.transition) { n -> edit { it.copy(transition = n) } }
             } else {

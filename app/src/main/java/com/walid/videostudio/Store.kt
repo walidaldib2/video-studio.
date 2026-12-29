@@ -38,7 +38,11 @@ class Store(private val context: Context) {
                         s.optString("title"), s.optString("audio"), s.optLong("audioMs"),
                         s.optBoolean("yellow"), s.optInt("move", AUTO_MOVE), s.optInt("transition", DISSOLVE),
                         s.optInt("voiceVolume", 100), s.optInt("strength", 1),
-                        s.optLong("audioStartMs"), s.optInt("titleTime"), s.optInt("sfx"))
+                        s.optLong("audioStartMs"), s.optInt("titleTime"), s.optInt("sfx"),
+                        s.optJSONArray("keys").objects().map {
+                            Key(it.getDouble("at").toFloat(), it.getDouble("zoom").toFloat(), it.getDouble("x").toFloat(),
+                                it.getDouble("y").toFloat(), it.getDouble("rot").toFloat())
+                        })
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
                     p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"),
@@ -73,7 +77,13 @@ class Store(private val context: Context) {
                     .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs)
                     .put("yellow", it.yellow).put("move", it.move).put("transition", it.transition)
                     .put("voiceVolume", it.voiceVolume).put("strength", it.strength)
-                    .put("audioStartMs", it.audioStartMs).put("titleTime", it.titleTime).put("sfx", it.sfx))
+                    .put("audioStartMs", it.audioStartMs).put("titleTime", it.titleTime).put("sfx", it.sfx)
+                    .put("keys", JSONArray().apply {
+                        it.keys.forEach { k ->
+                            put(JSONObject().put("at", k.at.toDouble()).put("zoom", k.zoom.toDouble()).put("x", k.x.toDouble())
+                                .put("y", k.y.toDouble()).put("rot", k.rot.toDouble()))
+                        }
+                    }))
             }
             array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)

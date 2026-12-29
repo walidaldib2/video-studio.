@@ -5,7 +5,9 @@ data class Scene(
     val title: String = "", val audio: String = "", val audioMs: Long = 0,
     val yellow: Boolean = false, val move: Int = AUTO_MOVE, val transition: Int = DISSOLVE,
     val voiceVolume: Int = 100, val strength: Int = 1,
-    val audioStartMs: Long = 0, val titleTime: Int = 0, val sfx: Int = 0
+    val audioStartMs: Long = 0, val titleTime: Int = 0, val sfx: Int = 0,
+    /** Hand-made camera points. When present they replace the ready-made movement. */
+    val keys: List<Key> = emptyList()
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {
@@ -34,7 +36,44 @@ fun <T> List<T>.moved(from: Int, to: Int): List<T> {
 }
 
 /** Camera move at progress p (0..1). Offsets never exceed scale-1, so no black edges. */
-data class Frame(val scale: Float, val dx: Float, val dy: Float)
+data class Frame(val scale: Float, val dx: Float, val dy: Float, val rot: Float = 0f)
+
+/** The picture at one moment (at = 0..1 of the scene). x and y are -1..1 of the room the zoom leaves; y is downwards. */
+data class Key(val at: Float, val zoom: Float = 1f, val x: Float = 0f, val y: Float = 0f, val rot: Float = 0f)
+
+fun poseAt(keys: List<Key>, p: Float): Key {
+    val sorted = keys.sortedBy { it.at }
+    val after = sorted.firstOrNull { it.at >= p } ?: return sorted.last().copy(at = p)
+    val before = sorted.lastOrNull { it.at < p } ?: return after.copy(at = p)
+    val k = ease((p - before.at) / (after.at - before.at))
+    fun mix(a: Float, b: Float) = a + (b - a) * k
+    return Key(p, mix(before.zoom, after.zoom), mix(before.x, after.x), mix(before.y, after.y), mix(before.rot, after.rot))
+}
+
+/** How much a turned picture must grow to still fill a frame of this shape (width / height). */
+fun coverScale(degrees: Float, aspect: Float): Float {
+    val r = Math.toRadians(degrees.toDouble())
+    val c = kotlin.math.abs(kotlin.math.cos(r)).toFloat()
+    val s = kotlin.math.abs(kotlin.math.sin(r)).toFloat()
+    return c + s * maxOf(aspect, 1f / aspect)
+}
+
+/** Points closer together than this count as the same point. */
+const val KEY_GAP = 0.04f
+
+/** Changes the point at p, creating it from the current pose if there is none near. */
+fun Scene.withKey(p: Float, change: (Key) -> Key): Scene {
+    val near = keys.minByOrNull { kotlin.math.abs(it.at - p) }?.takeIf { kotlin.math.abs(it.at - p) < KEY_GAP }
+    val old = near ?: poseAt(keys.ifEmpty { listOf(Key(0f)) }, p)
+    return copy(keys = (keys.filterNot { it === near } + change(old)).sortedBy { it.at })
+}
+
+/** The points of one part of a split scene, stretched to the part's own 0..1. */
+fun keysBetween(keys: List<Key>, from: Float, to: Float): List<Key> {
+    if (keys.isEmpty()) return keys
+    val inside = keys.filter { it.at > from && it.at < to }
+    return (listOf(poseAt(keys, from)) + inside + poseAt(keys, to)).map { it.copy(at = (it.at - from) / (to - from)) }
+}
 
 fun motion(sceneIndex: Int, p: Float): Frame {
     val t = p.coerceIn(0f, 1f)
@@ -65,7 +104,14 @@ fun ease(p: Float): Float = p.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 const val AUTO_MOVE = -1
 val MOVE_NAMES = listOf("تلقائي", "تقريب", "إبعاد", "يمين وشمال", "فوق وتحت", "ثابت")
 
-fun frameFor(scene: Scene, index: Int, p: Float): Frame {
+fun frameFor(scene: Scene, index: Int, p: Float, aspect: Float = 9f / 16): Frame {
+    if (scene.keys.isNotEmpty()) {
+        val k = poseAt(scene.keys, p.coerceIn(0f, 1f))
+        val zoom = maxOf(1f, k.zoom)
+        // Offsets use only the room given by the zoom, so a turned picture never shows black corners.
+        return Frame(zoom * coverScale(k.rot, aspect), k.x.coerceIn(-1f, 1f) * (zoom - 1f),
+            -k.y.coerceIn(-1f, 1f) * (zoom - 1f), k.rot)
+    }
     if (scene.move == 4) return Frame(1f, 0f, 0f)
     val f = motion(if (scene.move == AUTO_MOVE) index else scene.move, ease(p))
     // Scaling zoom and offset together keeps the edges covered.
@@ -117,7 +163,12 @@ const val CUT = 0
 const val FADE = 1
 const val DISSOLVE = 2
 const val SLIDE = 3
-val TRANSITION_NAMES = listOf("قطع", "إظلام", "تداخل", "انزلاق")
+const val SLIDE_UP = 4
+const val WIPE = 5
+const val CIRCLE = 6
+const val ZOOM = 7
+const val SPIN = 8
+val TRANSITION_NAMES = listOf("قطع", "إظلام", "تداخل", "انزلاق", "انزلاق لفوق", "مسح", "دايرة", "تكبير", "لفة")
 val ASPECT_NAMES = listOf("9:16", "16:9", "1:1")
 val FILTER_NAMES = listOf("بدون", "دافي", "بارد", "أبيض وأسود", "قديم")
 const val TRANSITION_US = 400_000L
@@ -171,7 +222,8 @@ fun splitScene(scene: Scene, newId: String): Pair<Scene, Scene>? {
         first = first.copy(seconds = scene.seconds - scene.seconds / 2)
         second = second.copy(seconds = scene.seconds / 2)
     }
-    return first to second
+    val cut = first.frames.toFloat() / (first.frames + second.frames)
+    return first.copy(keys = keysBetween(scene.keys, 0f, cut)) to second.copy(keys = keysBetween(scene.keys, cut, 1f))
 }
 
 val TEXT_SIZE_NAMES = listOf("صغير", "وسط", "كبير")

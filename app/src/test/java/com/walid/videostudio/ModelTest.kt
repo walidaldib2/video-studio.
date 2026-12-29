@@ -117,4 +117,31 @@ class ModelTest {
         org.junit.Assert.assertEquals(1 to 0L, sceneAt(scenes, 2000))
         org.junit.Assert.assertEquals(1 to 3000L, sceneAt(scenes, 9000))
     }
+
+    /** Every corner of the screen must land inside the picture, however it is turned and moved. */
+    @Test fun turnedPictureCoversTheFrame() {
+        for (aspect in listOf(9f / 16, 16f / 9, 1f)) for (rot in -30..30 step 5) for (zoom in listOf(1f, 1.3f, 2.5f))
+            for (x in listOf(-1f, 0f, 1f)) for (y in listOf(-1f, 0f, 1f)) {
+                val f = frameFor(Scene("a", "", keys = listOf(Key(0f, zoom, x, y, rot.toFloat()))), 0, 0.5f, aspect)
+                val r = Math.toRadians(f.rot.toDouble())
+                for (cx in listOf(-aspect, aspect)) for (cy in listOf(-1f, 1f)) {
+                    // Undo the move, then the turn, then the scale.
+                    val px = cx - f.dx * aspect
+                    val py = cy + f.dy
+                    val ux = (px * kotlin.math.cos(r) + py * kotlin.math.sin(r)) / f.scale
+                    val uy = (-px * kotlin.math.sin(r) + py * kotlin.math.cos(r)) / f.scale
+                    org.junit.Assert.assertTrue(kotlin.math.abs(ux) <= aspect + 0.001 && kotlin.math.abs(uy) <= 1.001)
+                }
+            }
+    }
+
+    @Test fun cameraPointsInterpolateAndSplit() {
+        val scene = Scene("a", "", seconds = 4, keys = listOf(Key(0f), Key(1f, zoom = 2f)))
+        org.junit.Assert.assertEquals(1.5f, poseAt(scene.keys, 0.5f).zoom, 0.001f)
+        org.junit.Assert.assertEquals(3, scene.withKey(0.5f) { it.copy(rot = 10f) }.keys.size)
+        org.junit.Assert.assertEquals(2, scene.withKey(0.99f) { it.copy(rot = 10f) }.keys.size)
+        val (first, second) = splitScene(scene, "b")!!
+        org.junit.Assert.assertEquals(first.keys.last().zoom, second.keys.first().zoom, 0.001f)
+        org.junit.Assert.assertEquals(2f, second.keys.last().zoom, 0.001f)
+    }
 }

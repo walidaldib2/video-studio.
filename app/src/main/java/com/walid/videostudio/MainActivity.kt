@@ -632,7 +632,7 @@ class MainActivity : ComponentActivity() {
         Text("حركة الكاميرا")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MOVE_NAMES.forEachIndexed { n, label ->
-                FilterChip(scene.move == n - 1, { edit { it.copy(move = n - 1) } }, { Text(label) }, enabled = !busy)
+                FilterChip(scene.keys.isEmpty() && scene.move == n - 1, { edit { it.copy(move = n - 1, keys = emptyList()) } }, { Text(label) }, enabled = !busy)
             }
         }
         Text("قوة الحركة")
