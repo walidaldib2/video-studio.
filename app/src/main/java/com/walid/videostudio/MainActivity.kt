@@ -158,15 +158,15 @@ class MainActivity : ComponentActivity() {
                     progress = 0
                     message = ""
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    fun finish(error: String?) {
+                    fun done(error: String?) {
                         busy = false
                         transformer = null
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         message = error?.let { "فشل التصدير: $it" } ?: "تم الحفظ في Movies/VideoStudio"
                     }
-                    runCatching { export(context.applicationContext, project, ::finish) }
+                    runCatching { export(context.applicationContext, project, ::done) }
                         .onSuccess { transformer = it }
-                        .onFailure { finish(it.message) }
+                        .onFailure { done(it.message) }
                 },
                 enabled = !busy && project.scenes.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
