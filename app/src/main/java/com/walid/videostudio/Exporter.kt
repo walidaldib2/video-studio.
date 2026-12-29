@@ -84,13 +84,17 @@ private class Fade(private val scene: Scene, private val next: Scene?, private v
 class Captions(private val scene: Scene, private val project: Project) {
     private val words = scene.text.split(Regex("\\s+")).filter { it.isNotEmpty() }
     private var shownWord = -2
+    private var shownTitle = false
     private var bitmap: Bitmap? = null
 
     fun at(progress: Float): Bitmap {
         val word = if (project.wordByWord && words.isNotEmpty()) wordAt(words, progress) else -1
-        bitmap?.let { if (word == shownWord) return it }
+        val showTitle = titleVisible(scene, progress)
+        bitmap?.let { if (word == shownWord && showTitle == shownTitle) return it }
         shownWord = word
-        return textLayer(scene.title, words, word, scene.yellow, project.width, project.height).also { bitmap = it }
+        shownTitle = showTitle
+        val title = if (showTitle) scene.title else ""
+        return textLayer(title, words, word, scene.yellow, project.width, project.height).also { bitmap = it }
     }
 }
 

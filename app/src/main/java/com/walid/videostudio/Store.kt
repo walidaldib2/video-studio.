@@ -34,7 +34,8 @@ class Store(private val context: Context) {
                     Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"),
                         s.optString("title"), s.optString("audio"), s.optLong("audioMs"),
                         s.optBoolean("yellow"), s.optInt("move", AUTO_MOVE), s.optInt("transition", DISSOLVE),
-                        s.optInt("voiceVolume", 100), s.optInt("strength", 1))
+                        s.optInt("voiceVolume", 100), s.optInt("strength", 1),
+                        s.optLong("audioStartMs"), s.optInt("titleTime"), s.optInt("sfx"))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60))
             }
@@ -57,7 +58,8 @@ class Store(private val context: Context) {
                 scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds)
                     .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs)
                     .put("yellow", it.yellow).put("move", it.move).put("transition", it.transition)
-                    .put("voiceVolume", it.voiceVolume).put("strength", it.strength))
+                    .put("voiceVolume", it.voiceVolume).put("strength", it.strength)
+                    .put("audioStartMs", it.audioStartMs).put("titleTime", it.titleTime).put("sfx", it.sfx))
             }
             array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume))

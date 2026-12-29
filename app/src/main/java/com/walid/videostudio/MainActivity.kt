@@ -25,6 +25,13 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -257,7 +264,7 @@ class MainActivity : ComponentActivity() {
                 file.delete()
                 message = "التسجيل قصير جداً"
             } else change { p ->
-                p.copy(scenes = p.scenes.map { if (it.id == id) it.copy(audio = file.absolutePath, audioMs = ms) else it })
+                p.copy(scenes = p.scenes.map { if (it.id == id) it.copy(audio = file.absolutePath, audioMs = ms, audioStartMs = 0) else it })
             }
         }
         fun startRecording(id: String) {
@@ -350,7 +357,7 @@ class MainActivity : ComponentActivity() {
                 else change { p ->
                     if (id.isEmpty()) p.copy(music = picked.first)
                     else p.copy(scenes = p.scenes.map {
-                        if (it.id == id) it.copy(audio = picked.first, audioMs = picked.second) else it
+                        if (it.id == id) it.copy(audio = picked.first, audioMs = picked.second, audioStartMs = 0) else it
                     })
                 }
                 busy = false
@@ -428,10 +435,35 @@ class MainActivity : ComponentActivity() {
             }
             if (message.isNotEmpty()) Text(message)
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val listState = rememberLazyListState()
+            var dragging by remember { mutableStateOf("") }
+            var dragY by remember { mutableFloatStateOf(0f) }
+            val latest by rememberUpdatedState(project)
+            val gap = with(LocalDensity.current) { 8.dp.toPx() }
+            // Swaps the dragged card with a neighbour once it passes half of that neighbour.
+            fun dragBy(id: String, delta: Float) {
+                dragY += delta
+                val from = latest.scenes.indexOfFirst { it.id == id }
+                val to = if (dragY > 0) from + 1 else from - 1
+                val visible = listState.layoutInfo.visibleItemsInfo
+                val other = latest.scenes.getOrNull(to)?.let { n -> visible.find { it.key == n.id } }
+                if (other != null && kotlin.math.abs(dragY) > other.size / 2f) {
+                    change { it.copy(scenes = it.scenes.moved(from, to)) }
+                    dragY -= if (to > from) other.size + gap else -(other.size + gap)
+                }
+                val item = visible.find { it.key == id } ?: return
+                val edge = item.offset + dragY
+                if (edge < 0 && delta < 0 || edge + item.size > listState.layoutInfo.viewportEndOffset && delta > 0) {
+                    dragY += listState.dispatchRawDelta(delta)
+                }
+            }
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(project.scenes, key = { _, s -> s.id }) { i, scene ->
                     val isOpen = expanded == scene.id
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        Modifier.fillMaxWidth().zIndex(if (dragging == scene.id) 1f else 0f)
+                            .graphicsLayer { translationY = if (dragging == scene.id) dragY else 0f }
+                    ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 Modifier.fillMaxWidth().clickable { expanded = if (isOpen) "" else scene.id },
@@ -448,13 +480,34 @@ class MainActivity : ComponentActivity() {
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
-                                Text(if (isOpen) "▲" else "▼")
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(if (isOpen) "▲" else "▼")
+                                    Text(
+                                        "≡", style = MaterialTheme.typography.headlineMedium,
+                                        modifier = Modifier.testTag("drag-${scene.id}").padding(12.dp)
+                                            .pointerInput(scene.id, busy) {
+                                                if (!busy) detectDragGesturesAfterLongPress(
+                                                    onDragStart = { dragging = scene.id; dragY = 0f },
+                                                    onDragEnd = { dragging = ""; dragY = 0f },
+                                                    onDragCancel = { dragging = ""; dragY = 0f }
+                                                ) { pointer, amount -> pointer.consume(); dragBy(scene.id, amount.y) }
+                                            }
+                                    )
+                                }
                             }
                             if (isOpen) SceneTools(
                                 scene, i, project.scenes.lastIndex, busy,
                                 edit = { f -> setScene(scene.id, f) },
                                 onUp = { change { it.copy(scenes = it.scenes.moved(i, i - 1)) } },
                                 onDown = { change { it.copy(scenes = it.scenes.moved(i, i + 1)) } },
+                                onSplit = {
+                                    val parts = splitScene(scene, UUID.randomUUID().toString())
+                                    if (parts == null) message = "المشهد أقصر من ثانيتين"
+                                    else change { p -> p.copy(scenes = p.scenes.toMutableList().apply {
+                                        set(i, parts.first)
+                                        add(i + 1, parts.second)
+                                    }) }
+                                },
                                 onDuplicate = {
                                     change { p -> p.copy(scenes = p.scenes.toMutableList().apply {
                                         add(i + 1, scene.copy(id = UUID.randomUUID().toString()))
@@ -477,7 +530,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SceneTools(
         scene: Scene, i: Int, last: Int, busy: Boolean, edit: ((Scene) -> Scene) -> Unit,
-        onUp: () -> Unit, onDown: () -> Unit, onDuplicate: () -> Unit,
+        onUp: () -> Unit, onDown: () -> Unit, onSplit: () -> Unit, onDuplicate: () -> Unit,
         onImage: () -> Unit, onAudio: () -> Unit, recording: Boolean, onRecord: () -> Unit, onDelete: () -> Unit
     ) {
         OutlinedTextField(
@@ -492,6 +545,10 @@ class MainActivity : ComponentActivity() {
             scene.text, { v -> edit { it.copy(text = v) } },
             label = { Text("الترجمة تحت") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
         )
+        Text("ظهور العنوان")
+        Choices(TITLE_TIME_NAMES, scene.titleTime) { n -> edit { it.copy(titleTime = n) } }
+        Text("مؤثر صوتي مع دخول المشهد")
+        Choices(SFX_NAMES, scene.sfx) { n -> edit { it.copy(sfx = n) } }
         Text("حركة الكاميرا")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MOVE_NAMES.forEachIndexed { n, label ->
@@ -515,7 +572,7 @@ class MainActivity : ComponentActivity() {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onAudio, enabled = !busy) { Text(if (scene.audio.isEmpty()) "ملف صوت من الموبايل" else "تغيير الصوت") }
-            if (scene.audio.isNotEmpty()) TextButton({ edit { it.copy(audio = "", audioMs = 0) } }, enabled = !busy) { Text("إزالة الصوت") }
+            if (scene.audio.isNotEmpty()) TextButton({ edit { it.copy(audio = "", audioMs = 0, audioStartMs = 0) } }, enabled = !busy) { Text("إزالة الصوت") }
         }
         if (scene.audio.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("المدة")
@@ -526,6 +583,7 @@ class MainActivity : ComponentActivity() {
         FlowRow {
             TextButton(onUp, enabled = !busy && i > 0) { Text("لفوق") }
             TextButton(onDown, enabled = !busy && i < last) { Text("لتحت") }
+            TextButton(onSplit, enabled = !busy && scene.durationMs >= 2000) { Text("تقسيم") }
             TextButton(onDuplicate, enabled = !busy) { Text("تكرار") }
             TextButton(onImage, enabled = !busy) { Text("تغيير الصورة") }
             TextButton(onDelete, enabled = !busy) { Text("حذف") }

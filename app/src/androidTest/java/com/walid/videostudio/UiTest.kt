@@ -1,0 +1,65 @@
+package com.walid.videostudio
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.media3.common.util.UnstableApi
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@UnstableApi
+@RunWith(AndroidJUnit4::class)
+class UiTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun seed(): Store {
+        val store = Store(context)
+        val source = File(context.cacheDir, "ui.png")
+        source.outputStream().use {
+            Bitmap.createBitmap(300, 500, Bitmap.Config.ARGB_8888).apply { eraseColor(-65536) }
+                .compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        val scenes = listOf("a", "b").map { Scene(it, store.importImage(Uri.fromFile(source)), "نص $it", 4) }
+        store.save(listOf(Project("ui", "تجربة", scenes)))
+        return store
+    }
+
+    private fun open() {
+        ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("تجربة —", substring = true).performClick()
+    }
+
+    @Test fun splitsAndPreviews() {
+        val store = seed()
+        open()
+        compose.onNodeWithText("مشهد 1").performClick()
+        compose.onNodeWithText("تقسيم").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(3, store.load().single().scenes.size)
+        compose.onNodeWithText("▶ معاينة").performClick()
+        compose.onNodeWithText("إغلاق المعاينة").performClick()
+        compose.onNodeWithText("▶ معاينة").assertExists()
+    }
+
+    @Test fun dragsSceneDown() {
+        val store = seed()
+        open()
+        compose.onNodeWithTag("drag-a", useUnmergedTree = true).performTouchInput {
+            down(center)
+            advanceEventTime(1000)
+            repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, height / 4f)) }
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("b", "a"), store.load().single().scenes.map { it.id })
+    }
+}

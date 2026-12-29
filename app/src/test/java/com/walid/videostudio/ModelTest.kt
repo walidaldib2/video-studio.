@@ -56,6 +56,22 @@ class ModelTest {
         assertTrue(gains.last() < 0.01f)
     }
 
+    @Test fun splitKeepsTheVoiceContinuous() {
+        val scene = Scene("a", "i", "one two three", audio = "v", audioMs = 4000)
+        val (first, second) = splitScene(scene, "b")!!
+        assertEquals("one two", first.text)
+        assertEquals("three", second.text)
+        assertEquals(scene.frames, first.frames + second.frames)
+        assertEquals(first.audioMs, second.audioStartMs)
+        assertEquals(null, splitScene(Scene("a", "i", seconds = 1), "b"))
+    }
+
+    @Test fun titleShowsOnlyInItsWindow() {
+        val scene = Scene("a", "i", seconds = 5, titleTime = 1)
+        assertTrue(titleVisible(scene, 0.1f))
+        assertTrue(!titleVisible(scene, 0.9f))
+    }
+
     @Test fun movesScenes() {
         assertEquals(listOf(2, 1, 3), listOf(1, 2, 3).moved(1, 0))
         assertEquals(listOf(1, 2, 3), listOf(1, 2, 3).moved(0, -1))

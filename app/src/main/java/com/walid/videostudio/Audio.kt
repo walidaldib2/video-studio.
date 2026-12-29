@@ -129,7 +129,7 @@ fun writeWav(file: File, samples: ShortArray) {
 
 /** Voice clips at their scene's start, music looped underneath. Null when there is no sound. */
 fun buildSoundtrack(context: Context, project: Project): File? {
-    if (project.music.isEmpty() && project.scenes.none { it.audio.isNotEmpty() }) return null
+    if (project.music.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 }) return null
     val perFrame = SAMPLE_RATE / FPS // exact, so sound and picture cannot drift apart
     val pairs = project.scenes.sumOf { it.frames } * perFrame
     val mix = ShortArray(pairs * 2)
@@ -149,8 +149,45 @@ fun buildSoundtrack(context: Context, project: Project): File? {
     var start = 0
     for (scene in project.scenes) {
         val length = scene.frames * perFrame * 2
-        if (scene.audio.isNotEmpty()) mixInto(mix, decode(scene.audio, length), start, scene.voiceVolume / 100f)
+        if (scene.audio.isNotEmpty()) {
+            val skip = (scene.audioStartMs * SAMPLE_RATE / 1000).toInt() * 2
+            val voice = decode(scene.audio, skip + length)
+            if (voice.size > skip) mixInto(mix, voice.copyOfRange(skip, voice.size), start, scene.voiceVolume / 100f)
+        }
+        if (scene.sfx != 0) mixInto(mix, soundEffect(scene.sfx), start)
         start += length
     }
     return File(context.cacheDir, "soundtrack.wav").also { writeWav(it, mix) }
+}
+
+/** Short effects generated on the phone, so there are no files or licences. Stereo, interleaved. */
+fun soundEffect(kind: Int): ShortArray {
+    val seconds = floatArrayOf(0f, 0.6f, 0.7f, 0.15f, 1.2f)[kind]
+    val frames = (SAMPLE_RATE * seconds).toInt()
+    val random = java.util.Random(7)
+    var phase = 0.0
+    var smooth = 0.0
+    val out = ShortArray(frames * 2)
+    for (i in 0 until frames) {
+        val t = i.toDouble() / SAMPLE_RATE
+        val p = i.toDouble() / frames
+        fun tone(hz: Double): Double {
+            phase += 2 * Math.PI * hz / SAMPLE_RATE
+            return kotlin.math.sin(phase)
+        }
+        val value = when (kind) {
+            1 -> { // noise whose brightness rises and falls
+                smooth += (random.nextDouble() * 2 - 1 - smooth) * (0.02 + 0.3 * kotlin.math.sin(Math.PI * p))
+                smooth * kotlin.math.sin(Math.PI * p) * 1.6
+            }
+            2 -> tone(45 + 90 * kotlin.math.exp(-t * 12)) * kotlin.math.exp(-t * 6)
+            3 -> tone(300 + 700 * p) * kotlin.math.sin(Math.PI * p)
+            else -> (kotlin.math.sin(2 * Math.PI * 880 * t) + 0.5 * kotlin.math.sin(2 * Math.PI * 2200 * t)) /
+                1.5 * kotlin.math.exp(-t * 3.5) * (1 - p)
+        }
+        val sample = (value.coerceIn(-1.0, 1.0) * 14000).toInt().toShort()
+        out[i * 2] = sample
+        out[i * 2 + 1] = sample
+    }
+    return out
 }

@@ -4,7 +4,8 @@ data class Scene(
     val id: String, val image: String, val text: String = "", val seconds: Int = 3,
     val title: String = "", val audio: String = "", val audioMs: Long = 0,
     val yellow: Boolean = false, val move: Int = AUTO_MOVE, val transition: Int = DISSOLVE,
-    val voiceVolume: Int = 100, val strength: Int = 1
+    val voiceVolume: Int = 100, val strength: Int = 1,
+    val audioStartMs: Long = 0, val titleTime: Int = 0, val sfx: Int = 0
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {
@@ -134,4 +135,36 @@ fun wordAt(words: List<String>, progress: Float): Int {
         if (progress * total < sum) return i
     }
     return words.lastIndex
+}
+
+val TITLE_TIME_NAMES = listOf("المشهد كله", "أول ثانيتين", "بعد ثانية", "آخر ثانيتين")
+val SFX_NAMES = listOf("بدون", "ووش", "ضربة", "فقاعة", "جرس")
+
+fun titleVisible(scene: Scene, progress: Float): Boolean {
+    val atMs = progress * scene.durationMs
+    return when (scene.titleTime) {
+        1 -> atMs < 2000
+        2 -> atMs >= 1000
+        3 -> atMs >= scene.durationMs - 2000
+        else -> true
+    }
+}
+
+/** Cuts a scene into two halves that keep playing the same voice. Null if it is under two seconds. */
+fun splitScene(scene: Scene, newId: String): Pair<Scene, Scene>? {
+    if (scene.durationMs < 2000) return null
+    val words = scene.text.split(" ").filter { it.isNotEmpty() }
+    val half = (words.size + 1) / 2
+    var first = scene.copy(text = words.take(half).joinToString(" "))
+    var second = scene.copy(id = newId, text = words.drop(half).joinToString(" "), transition = CUT, sfx = 0)
+    if (scene.audio.isNotEmpty()) {
+        // Split on a frame boundary so the voice continues without a gap.
+        val firstMs = (scene.frames / 2) * 1000L / FPS
+        first = first.copy(audioMs = firstMs)
+        second = second.copy(audioStartMs = scene.audioStartMs + firstMs, audioMs = scene.audioMs - firstMs)
+    } else {
+        first = first.copy(seconds = scene.seconds - scene.seconds / 2)
+        second = second.copy(seconds = scene.seconds / 2)
+    }
+    return first to second
 }
