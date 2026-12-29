@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = Store(applicationContext)
+        if (savedInstanceState == null) store.deleteUnusedImages(store.load())
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -53,7 +55,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun App(store: Store) {
         var projects by remember { mutableStateOf(store.load()) }
-        var openId by remember { mutableStateOf<String?>(null) }
+        var openId by rememberSaveable { mutableStateOf<String?>(null) }
         fun update(next: List<Project>) {
             projects = next
             store.save(next)
@@ -64,7 +66,9 @@ class MainActivity : ComponentActivity() {
                 val p = Project(UUID.randomUUID().toString(), name)
                 update(projects + p)
                 openId = p.id
-            })
+            }, onRename = { id, name ->
+                update(projects.map { if (it.id == id) it.copy(name = name) else it })
+            }, onDelete = { id -> update(projects.filterNot { it.id == id }) })
         } else {
             BackHandler { openId = null }
             Editor(store, open) { change ->
@@ -74,8 +78,26 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit) {
-        var name by remember { mutableStateOf("") }
+    private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
+                            onRename: (String, String) -> Unit, onDelete: (String) -> Unit) {
+        var name by rememberSaveable { mutableStateOf("") }
+        var deleting by remember { mutableStateOf<Project?>(null) }
+        var renaming by remember { mutableStateOf<Project?>(null) }
+        var newName by remember { mutableStateOf("") }
+        deleting?.let { p ->
+            Confirm("مسح مشروع ${p.name}؟", onNo = { deleting = null }) { onDelete(p.id); deleting = null }
+        }
+        renaming?.let { p ->
+            AlertDialog(
+                onDismissRequest = { renaming = null },
+                title = { Text("تغيير اسم المشروع") },
+                text = { OutlinedTextField(newName, { newName = it }) },
+                confirmButton = {
+                    TextButton({ onRename(p.id, newName.trim()); renaming = null }, enabled = newName.isNotBlank()) { Text("حفظ") }
+                },
+                dismissButton = { TextButton({ renaming = null }) { Text("إلغاء") } }
+            )
+        }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("VIDEO STUDIO", style = MaterialTheme.typography.headlineMedium)
             OutlinedTextField(name, { name = it }, label = { Text("اسم المشروع الجديد") }, modifier = Modifier.fillMaxWidth())
@@ -85,7 +107,13 @@ class MainActivity : ComponentActivity() {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(projects, key = { _, p -> p.id }) { _, p ->
                     Card(Modifier.fillMaxWidth().clickable { onOpen(p.id) }) {
-                        Text("${p.name} — ${p.scenes.size} مشهد", Modifier.padding(16.dp))
+                        Column(Modifier.padding(16.dp)) {
+                            Text("${p.name} — ${p.scenes.size} مشهد")
+                            Row {
+                                TextButton({ newName = p.name; renaming = p }) { Text("تغيير الاسم") }
+                                TextButton({ deleting = p }) { Text("مسح") }
+                            }
+                        }
                     }
                 }
             }
@@ -100,7 +128,14 @@ class MainActivity : ComponentActivity() {
         var transformer by remember { mutableStateOf<Transformer?>(null) }
         var progress by remember { mutableIntStateOf(0) }
         var message by remember { mutableStateOf("") }
-        var replacing by rememberSaveableString()
+        var replacing by rememberSaveable { mutableStateOf("") }
+        var deletingScene by remember { mutableStateOf<String?>(null) }
+        deletingScene?.let { id ->
+            Confirm("حذف المشهد؟", onNo = { deletingScene = null }) {
+                change { p -> p.copy(scenes = p.scenes.filterNot { it.id == id }) }
+                deletingScene = null
+            }
+        }
 
         // Block leaving the editor while a long operation runs.
         BackHandler(enabled = busy) {}
@@ -196,7 +231,7 @@ class MainActivity : ComponentActivity() {
                                 TextButton({ change { it.copy(scenes = it.scenes.moved(i, i - 1)) } }, enabled = !busy && i > 0) { Text("لفوق") }
                                 TextButton({ change { it.copy(scenes = it.scenes.moved(i, i + 1)) } }, enabled = !busy && i < project.scenes.lastIndex) { Text("لتحت") }
                                 TextButton({ replacing = scene.id; replaceImage.launch(imagesOnly) }, enabled = !busy) { Text("تغيير") }
-                                TextButton({ change { p -> p.copy(scenes = p.scenes.filterNot { it.id == scene.id }) } }, enabled = !busy) { Text("حذف") }
+                                TextButton({ deletingScene = scene.id }, enabled = !busy) { Text("حذف") }
                             }
                         }
                     }
@@ -206,8 +241,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun rememberSaveableString() =
-        androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    private fun Confirm(question: String, onNo: () -> Unit, onYes: () -> Unit) {
+        AlertDialog(
+            onDismissRequest = onNo,
+            title = { Text(question) },
+            confirmButton = { TextButton(onYes) { Text("أيوه") } },
+            dismissButton = { TextButton(onNo) { Text("لا") } }
+        )
+    }
 
     @Composable
     private fun Thumbnail(path: String) {

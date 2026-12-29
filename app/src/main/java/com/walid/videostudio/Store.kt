@@ -9,12 +9,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
 
 class Store(private val context: Context) {
     private val file = AtomicFile(File(context.filesDir, "projects.json"))
     private val images = File(context.filesDir, "images").apply { mkdirs() }
 
-    fun load(): List<Project> {
+    // One shared thread: writes stay in order and off the UI thread; reads wait for pending writes.
+    private companion object { val io = Executors.newSingleThreadExecutor() }
+
+    fun load(): List<Project> = io.submit<List<Project>> { read() }.get()
+
+    private fun read(): List<Project> {
         if (!file.baseFile.exists()) return emptyList()
         return runCatching {
             val array = JSONArray(String(file.readFully()))
@@ -34,6 +40,10 @@ class Store(private val context: Context) {
     }
 
     fun save(projects: List<Project>) {
+        io.execute { write(projects) }
+    }
+
+    private fun write(projects: List<Project>) {
         val array = JSONArray()
         projects.forEach { p ->
             val scenes = JSONArray()
@@ -50,6 +60,13 @@ class Store(private val context: Context) {
             file.failWrite(out)
             throw e
         }
+    }
+
+    /** Removes images no project uses. Skipped if the projects file was ever unreadable. */
+    fun deleteUnusedImages(projects: List<Project>) {
+        if (!file.baseFile.exists() || File(context.filesDir, "projects.bad.json").exists()) return
+        val used = projects.flatMap { p -> p.scenes.map { it.image } }.toSet()
+        images.listFiles()?.filter { it.absolutePath !in used }?.forEach { it.delete() }
     }
 
     /** Copies a picked image into app storage, scaled down to protect memory. */

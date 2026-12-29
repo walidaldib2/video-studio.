@@ -10,9 +10,19 @@ android {
         applicationId = "com.walid.videostudio"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         versionName = "0.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    // A fixed key from a GitHub secret lets a new APK install over the old one.
+    val keystore = file("release.keystore")
+    if (keystore.exists()) {
+        signingConfigs.getByName("debug") {
+            storeFile = keystore
+            storePassword = "videostudio"
+            keyAlias = "videostudio"
+            keyPassword = "videostudio"
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

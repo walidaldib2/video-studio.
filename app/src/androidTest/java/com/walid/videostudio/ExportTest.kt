@@ -44,7 +44,12 @@ class ExportTest {
         meta.setDataSource(File(context.cacheDir, "export.mp4").absolutePath)
         val duration = meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
         assertTrue("duration $duration", duration in 3500..4500)
-        assertTrue(meta.getFrameAtTime(3_000_000) != null)
+        // No black screen: the corner of each scene must keep its colour.
+        fun corner(timeUs: Long) = meta.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)!!.getPixel(20, 20)
+        val first = corner(1_000_000)
+        val second = corner(3_000_000)
+        assertTrue("first $first", Color.red(first) > 180 && Color.blue(first) < 80)
+        assertTrue("second $second", Color.blue(second) > 180 && Color.red(second) < 80)
         meta.release()
     }
 }
