@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -23,7 +25,7 @@ import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private class Shot(val image: Bitmap, val text: Bitmap)
+private class Shot(val image: Bitmap, val captions: Captions, val leaving: Bitmap?)
 
 /** Plays the project on screen with the same camera moves, text, fades and sound as the export. */
 @UnstableApi
@@ -51,9 +53,11 @@ fun Preview(project: Project, onClose: () -> Unit) {
                     val scene = project.scenes[i]
                     shot = withContext(Dispatchers.IO) {
                         val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        val moving = scene.transition == DISSOLVE || scene.transition == SLIDE
                         Shot(
                             checkNotNull(BitmapFactory.decodeFile(scene.image, options)),
-                            textLayer(scene.title, scene.text, scene.yellow)
+                            Captions(scene, project),
+                            if (i > 0 && moving) lastFrame(project.scenes[i - 1], i - 1, project) else null
                         )
                     }
                     loaded = i
@@ -80,14 +84,23 @@ fun Preview(project: Project, onClose: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(Modifier.weight(1f).aspectRatio(9f / 16f)) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().wrapContentSize()
+                .aspectRatio(project.width.toFloat() / project.height, matchHeightConstraintsFirst = project.aspect == 0)
+        ) {
             val current = shot
             if (current != null) Canvas(Modifier.fillMaxSize()) {
                 val scene = project.scenes[index]
                 val local = (timeMs - starts[index]).coerceIn(0, scene.durationMs)
                 val frame = frameFor(scene, index, local.toFloat() / scene.durationMs)
-                val alpha = fade(local * 1000, scene.durationMs * 1000)
+                val next = project.scenes.getOrNull(index + 1)
+                val light = brightness(scene, next, local * 1000, scene.durationMs * 1000)
+                val m = filterMatrix(project.filter)
+                val tint = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                    m[0], m[1], m[2], 0f, 0f, m[3], m[4], m[5], 0f, 0f, m[6], m[7], m[8], 0f, 0f, 0f, 0f, 0f, 1f, 0f
+                )))
                 val image = current.image
+                val full = IntSize(size.width.toInt(), size.height.toInt())
                 // Same centre crop as the export.
                 val cover = maxOf(size.width / image.width, size.height / image.height)
                 val w = image.width * cover
@@ -101,14 +114,19 @@ fun Preview(project: Project, onClose: () -> Unit) {
                             image.asImageBitmap(),
                             dstOffset = IntOffset(((size.width - w) / 2).toInt(), ((size.height - h) / 2).toInt()),
                             dstSize = IntSize(w.toInt(), h.toInt()),
-                            alpha = alpha
+                            colorFilter = tint
                         )
                     }
-                    drawImage(
-                        current.text.asImageBitmap(),
-                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-                        alpha = alpha
+                    drawImage(current.captions.at(local.toFloat() / scene.durationMs).asImageBitmap(), dstSize = full)
+                    val p = (local * 1000f / TRANSITION_US).coerceIn(0f, 1f)
+                    val leaving = current.leaving
+                    if (leaving != null && p < 1f) drawImage(
+                        leaving.asImageBitmap(),
+                        dstOffset = IntOffset(if (scene.transition == SLIDE) (-p * size.width).toInt() else 0, 0),
+                        dstSize = full,
+                        alpha = if (scene.transition == DISSOLVE) 1f - p else 1f
                     )
+                    drawRect(Color.Black, alpha = 1f - light)
                 }
             }
         }

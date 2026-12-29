@@ -3,12 +3,17 @@ package com.walid.videostudio
 data class Scene(
     val id: String, val image: String, val text: String = "", val seconds: Int = 3,
     val title: String = "", val audio: String = "", val audioMs: Long = 0,
-    val yellow: Boolean = false, val move: Int = AUTO_MOVE
+    val yellow: Boolean = false, val move: Int = AUTO_MOVE, val transition: Int = DISSOLVE
 ) {
     /** A scene with a voice clip lasts exactly as long as the clip. */
     val durationMs: Long get() = if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
 }
-data class Project(val id: String, val name: String, val scenes: List<Scene> = emptyList(), val music: String = "")
+data class Project(val id: String, val name: String, val scenes: List<Scene> = emptyList(), val music: String = "",
+    val aspect: Int = 0, val hd: Boolean = true, val filter: Int = 0, val wordByWord: Boolean = false
+) {
+    val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
+    val height: Int get() = intArrayOf(1920, 1080, 1080)[aspect] * (if (hd) 3 else 2) / 3
+}
 
 fun <T> List<T>.moved(from: Int, to: Int): List<T> {
     if (from !in indices || to !in indices) return this
@@ -36,10 +41,6 @@ fun mixInto(mix: ShortArray, voice: ShortArray, at: Int, gain: Float = 1f) {
         mix[j] = (mix[j] + (voice[i] * gain).toInt()).coerceIn(-32768, 32767).toShort()
     }
 }
-
-/** Brightness for a fade in and out at both ends of a scene. */
-fun fade(timeUs: Long, durationUs: Long, fadeUs: Long = 250_000): Float =
-    (minOf(timeUs, durationUs - timeUs).toFloat() / fadeUs).coerceIn(0f, 1f)
 
 const val AUTO_MOVE = -1
 val MOVE_NAMES = listOf("تلقائي", "تقريب", "إبعاد", "يمين وشمال", "فوق وتحت", "ثابت")
@@ -74,4 +75,33 @@ fun parseScript(script: String): List<ScriptScene> {
     }
     close()
     return result
+}
+
+const val CUT = 0
+const val FADE = 1
+const val DISSOLVE = 2
+const val SLIDE = 3
+val TRANSITION_NAMES = listOf("قطع", "إظلام", "تداخل", "انزلاق")
+val ASPECT_NAMES = listOf("9:16", "16:9", "1:1")
+val FILTER_NAMES = listOf("بدون", "دافي", "بارد", "أبيض وأسود", "قديم")
+const val TRANSITION_US = 400_000L
+
+/** 3x3 colour matrix (rows are output R, G, B). Used by both preview and export. */
+fun filterMatrix(filter: Int): FloatArray = when (filter) {
+    1 -> floatArrayOf(1.10f, 0f, 0f, 0f, 1.00f, 0f, 0f, 0f, 0.85f)
+    2 -> floatArrayOf(0.88f, 0f, 0f, 0f, 0.98f, 0f, 0f, 0f, 1.12f)
+    3 -> floatArrayOf(0.30f, 0.59f, 0.11f, 0.30f, 0.59f, 0.11f, 0.30f, 0.59f, 0.11f)
+    4 -> floatArrayOf(0.39f, 0.55f, 0.14f, 0.33f, 0.58f, 0.12f, 0.25f, 0.45f, 0.20f)
+    else -> floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+}
+
+/** Which word is being spoken, sharing the time by word length. */
+fun wordAt(words: List<String>, progress: Float): Int {
+    val total = words.sumOf { it.length + 1 }
+    var sum = 0
+    words.forEachIndexed { i, word ->
+        sum += word.length + 1
+        if (progress * total < sum) return i
+    }
+    return words.lastIndex
 }

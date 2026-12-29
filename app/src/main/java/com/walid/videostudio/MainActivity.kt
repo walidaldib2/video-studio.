@@ -1,6 +1,18 @@
 package com.walid.videostudio
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.media.MediaRecorder
+import android.net.Uri
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import java.io.File
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -148,6 +160,11 @@ class MainActivity : ComponentActivity() {
         var transformer by remember { mutableStateOf<Transformer?>(null) }
         var progress by remember { mutableIntStateOf(0) }
         var message by remember { mutableStateOf("") }
+        var exported by remember { mutableStateOf<Uri?>(null) }
+        var settings by rememberSaveable { mutableStateOf(false) }
+        var recordingFor by remember { mutableStateOf("") }
+        var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+        var recordingFile by remember { mutableStateOf<File?>(null) }
         var replacing by rememberSaveable { mutableStateOf("") }
         var deletingScene by remember { mutableStateOf<String?>(null) }
         deletingScene?.let { id ->
@@ -166,6 +183,25 @@ class MainActivity : ComponentActivity() {
             Preview(project) { previewing = false }
             return
         }
+        if (settings) AlertDialog(
+            onDismissRequest = { settings = false },
+            title = { Text("إعدادات الفيديو") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("المقاس")
+                    Choices(ASPECT_NAMES, project.aspect) { n -> change { it.copy(aspect = n) } }
+                    Text("الجودة")
+                    Choices(listOf("720p", "1080p"), if (project.hd) 1 else 0) { n -> change { it.copy(hd = n == 1) } }
+                    Text("الفلتر")
+                    Choices(FILTER_NAMES, project.filter) { n -> change { it.copy(filter = n) } }
+                    Text("الترجمة")
+                    Choices(listOf("جملة كاملة", "كلمة كلمة"), if (project.wordByWord) 1 else 0) { n ->
+                        change { it.copy(wordByWord = n == 1) }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ settings = false }) { Text("تم") } }
+        )
         if (scripting) AlertDialog(
             onDismissRequest = { scripting = false },
             title = { Text("سكريبت ChatGPT") },
@@ -195,6 +231,75 @@ class MainActivity : ComponentActivity() {
             },
             dismissButton = { TextButton({ scripting = false }) { Text("إلغاء") } }
         )
+
+        fun stopRecording() {
+            val active = recorder ?: return
+            val file = recordingFile ?: return
+            val id = recordingFor
+            recorder = null
+            recordingFor = ""
+            val ms = runCatching {
+                active.stop()
+                val meta = MediaMetadataRetriever()
+                try {
+                    meta.setDataSource(file.absolutePath)
+                    meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+                } finally {
+                    meta.release()
+                }
+            }.getOrDefault(0L)
+            active.release()
+            if (ms < 300) {
+                file.delete()
+                message = "التسجيل قصير جداً"
+            } else change { p ->
+                p.copy(scenes = p.scenes.map { if (it.id == id) it.copy(audio = file.absolutePath, audioMs = ms) else it })
+            }
+        }
+        fun startRecording(id: String) {
+            val file = store.newRecording()
+            val next = MediaRecorder()
+            runCatching {
+                next.setAudioSource(MediaRecorder.AudioSource.MIC)
+                next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                next.setAudioSamplingRate(SAMPLE_RATE)
+                next.setAudioEncodingBitRate(128_000)
+                next.setOutputFile(file.absolutePath)
+                next.prepare()
+                next.start()
+            }.onSuccess {
+                recorder = next
+                recordingFile = file
+                recordingFor = id
+                message = ""
+            }.onFailure {
+                next.release()
+                message = "تعذر بدء التسجيل"
+            }
+        }
+        var askingFor by rememberSaveable { mutableStateOf("") }
+        val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startRecording(askingFor) else message = "محتاج إذن المايك علشان تسجل"
+        }
+        fun record(id: String) {
+            if (recordingFor == id) stopRecording()
+            else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                stopRecording()
+                startRecording(id)
+            } else {
+                askingFor = id
+                askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        // Keep what was recorded if the editor closes or the app goes to the background.
+        val stopNow by rememberUpdatedState(::stopRecording)
+        val owner = LocalLifecycleOwner.current
+        DisposableEffect(owner) {
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stopNow() }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer); stopNow() }
+        }
 
         // Block leaving the editor while a long operation runs.
         BackHandler(enabled = busy) {}
@@ -276,7 +381,9 @@ class MainActivity : ComponentActivity() {
                     progress = 0
                     message = ""
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    fun done(error: String?) {
+                    exported = null
+                    fun done(error: String?, saved: Uri?) {
+                        exported = saved
                         busy = false
                         transformer = null
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -287,12 +394,23 @@ class MainActivity : ComponentActivity() {
                         runCatching {
                             val sound = withContext(Dispatchers.IO) { buildSoundtrack(app, project) }
                             export(app, project, sound, ::done)
-                        }.onSuccess { transformer = it }.onFailure { done(it.message ?: "خطأ غير معروف") }
+                        }.onSuccess { transformer = it }.onFailure { done(it.message ?: "خطأ غير معروف", null) }
                     }
                 },
                 enabled = !busy && project.scenes.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("تصدير الفيديو 9:16") }
+            ) { Text("تصدير الفيديو ${ASPECT_NAMES[project.aspect]} • ${if (project.hd) "1080p" else "720p"}") }
+            exported?.let { uri ->
+                OutlinedButton(
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(Intent.createChooser(send, "مشاركة الفيديو"))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("مشاركة الفيديو") }
+            }
+            TextButton({ settings = true }, enabled = !busy) { Text("⚙ إعدادات الفيديو (المقاس والفلتر والترجمة)") }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ audioFor = ""; pickAudio.launch("audio/*") }, enabled = !busy) {
                     Text(if (project.music.isEmpty()) "إضافة موسيقى" else "تغيير الموسيقى")
@@ -340,6 +458,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onImage = { replacing = scene.id; replaceImage.launch(imagesOnly) },
                                 onAudio = { audioFor = scene.id; pickAudio.launch("audio/*") },
+                                recording = recordingFor == scene.id,
+                                onRecord = { record(scene.id) },
                                 onDelete = { deletingScene = scene.id }
                             )
                         }
@@ -354,7 +474,7 @@ class MainActivity : ComponentActivity() {
     private fun SceneTools(
         scene: Scene, i: Int, last: Int, busy: Boolean, edit: ((Scene) -> Scene) -> Unit,
         onUp: () -> Unit, onDown: () -> Unit, onDuplicate: () -> Unit,
-        onImage: () -> Unit, onAudio: () -> Unit, onDelete: () -> Unit
+        onImage: () -> Unit, onAudio: () -> Unit, recording: Boolean, onRecord: () -> Unit, onDelete: () -> Unit
     ) {
         OutlinedTextField(
             scene.title, { v -> edit { it.copy(title = v) } },
@@ -374,8 +494,15 @@ class MainActivity : ComponentActivity() {
                 FilterChip(scene.move == n - 1, { edit { it.copy(move = n - 1) } }, { Text(label) }, enabled = !busy)
             }
         }
+        if (i > 0) {
+            Text("دخول المشهد")
+            Choices(TRANSITION_NAMES, scene.transition) { n -> edit { it.copy(transition = n) } }
+        }
+        Button(onRecord, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (recording) "■ إيقاف التسجيل" else "● سجل صوتك")
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onAudio, enabled = !busy) { Text(if (scene.audio.isEmpty()) "🎙 إضافة تعليق" else "تغيير الصوت") }
+            TextButton(onAudio, enabled = !busy) { Text(if (scene.audio.isEmpty()) "ملف صوت من الموبايل" else "تغيير الصوت") }
             if (scene.audio.isNotEmpty()) TextButton({ edit { it.copy(audio = "", audioMs = 0) } }, enabled = !busy) { Text("إزالة الصوت") }
         }
         if (scene.audio.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -390,6 +517,14 @@ class MainActivity : ComponentActivity() {
             TextButton(onDuplicate, enabled = !busy) { Text("تكرار") }
             TextButton(onImage, enabled = !busy) { Text("تغيير الصورة") }
             TextButton(onDelete, enabled = !busy) { Text("حذف") }
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun Choices(names: List<String>, selected: Int, pick: (Int) -> Unit) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            names.forEachIndexed { n, name -> FilterChip(selected == n, { pick(n) }, { Text(name) }) }
         }
     }
 

@@ -39,7 +39,7 @@ class ExportTest {
         val latch = CountDownLatch(1)
         var error: String? = null
         instrumentation.runOnMainSync {
-            export(context, project, soundtrack) { error = it; latch.countDown() }
+            export(context, project, soundtrack) { message, _ -> error = message; latch.countDown() }
         }
         assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
         assertNull(error)
@@ -52,6 +52,9 @@ class ExportTest {
         fun corner(timeUs: Long) = meta.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)!!.getPixel(20, 20)
         val first = corner(1_000_000)
         val second = corner(3_000_000)
+        // Cross-dissolve: halfway through it both scenes are visible.
+        val mixed = corner(2_200_000)
+        assertTrue("mixed ${Integer.toHexString(mixed)}", Color.red(mixed) > 50 && Color.blue(mixed) > 50)
         assertTrue("first $first", Color.red(first) > 180 && Color.blue(first) < 80)
         assertTrue("second $second", Color.blue(second) > 180 && Color.red(second) < 80)
         // The subtitle band must contain bright text pixels.
@@ -70,5 +73,31 @@ class ExportTest {
         assertTrue("audio length ${sound.size}", sound.size > SAMPLE_RATE * 2 * 3)
         val loudest = sound.maxOf { kotlin.math.abs(it.toInt()) }
         assertTrue("loudest $loudest", loudest > 3000)
+    }
+
+    @Test fun exportsSquare720WithFilterAndWordCaptions() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val file = File(context.filesDir, "square.jpg")
+        val bitmap = Bitmap.createBitmap(800, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val scenes = listOf(SLIDE, FADE, CUT).mapIndexed { i, t ->
+            Scene("$i", file.absolutePath, "كلمة ورا كلمة", 1, transition = t)
+        }
+        val project = Project("s", "ci-square", scenes, aspect = 2, hd = false, filter = 3, wordByWord = true)
+        val latch = CountDownLatch(1)
+        var error: String? = null
+        instrumentation.runOnMainSync {
+            export(context, project, null) { message, _ -> error = message; latch.countDown() }
+        }
+        assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
+        assertNull(error)
+        val meta = MediaMetadataRetriever()
+        meta.setDataSource(File(context.cacheDir, "export.mp4").absolutePath)
+        val frame = meta.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        assertTrue("size ${frame.width}x${frame.height}", frame.width == frame.height && frame.width <= 720)
+        val corner = frame.getPixel(20, 20)
+        assertTrue("grey ${Integer.toHexString(corner)}", kotlin.math.abs(Color.red(corner) - Color.blue(corner)) < 30)
+        meta.release()
     }
 }

@@ -33,8 +33,9 @@ class Store(private val context: Context) {
                     val s = scenes.getJSONObject(j)
                     Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"),
                         s.optString("title"), s.optString("audio"), s.optLong("audioMs"),
-                        s.optBoolean("yellow"), s.optInt("move", AUTO_MOVE))
-                }, p.optString("music"))
+                        s.optBoolean("yellow"), s.optInt("move", AUTO_MOVE), s.optInt("transition", DISSOLVE))
+                }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
+                    p.optInt("filter"), p.optBoolean("wordByWord"))
             }
         }.getOrElse {
             // Keep the unreadable file instead of overwriting it on the next save.
@@ -54,9 +55,10 @@ class Store(private val context: Context) {
             p.scenes.forEach {
                 scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds)
                     .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs)
-                    .put("yellow", it.yellow).put("move", it.move))
+                    .put("yellow", it.yellow).put("move", it.move).put("transition", it.transition))
             }
-            array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music))
+            array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
+                .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord))
         }
         val out = file.startWrite()
         try {
@@ -75,6 +77,8 @@ class Store(private val context: Context) {
         listOf(images, sounds).flatMap { it.listFiles()?.toList() ?: emptyList() }
             .filter { it.absolutePath !in used }.forEach { it.delete() }
     }
+
+    fun newRecording(): File = File(sounds, "${UUID.randomUUID()}.m4a")
 
     /** Copies a picked audio file and returns its path and length. Fails if it has no readable length. */
     fun importAudio(uri: Uri): Pair<String, Long> {

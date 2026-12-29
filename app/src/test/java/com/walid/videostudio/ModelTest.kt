@@ -13,12 +13,6 @@ class ModelTest {
         assertEquals(listOf<Short>(32767, 100, 0), mix.toList())
     }
 
-    @Test fun fadesAtBothEnds() {
-        assertEquals(0f, fade(0, 2_000_000), 0f)
-        assertEquals(1f, fade(1_000_000, 2_000_000), 0f)
-        assertEquals(0f, fade(2_000_000, 2_000_000), 0f)
-    }
-
     @Test fun readsChatGptScript() {
         val script = "**مشهد 1**\nالتعليق: لو الموظف سرق الأضواء\nالعنوان: لا\nالصورة: stage\n\nمشهد 2\nالتعليق: أوعى\nالعنوان: خد بالك"
         assertEquals(
@@ -26,6 +20,18 @@ class ModelTest {
             parseScript(script)
         )
         assertEquals(emptyList<ScriptScene>(), parseScript("كلام عادي"))
+    }
+
+    @Test fun sharesTimeBetweenWords() {
+        val words = listOf("ab", "abcdef")
+        assertEquals(0, wordAt(words, 0f))
+        assertEquals(1, wordAt(words, 0.5f))
+        assertEquals(1, wordAt(words, 1f))
+    }
+
+    @Test fun sizesFollowAspectAndQuality() {
+        assertEquals(1080 to 1920, Project("p", "n").let { it.width to it.height })
+        assertEquals(720 to 720, Project("p", "n", aspect = 2, hd = false).let { it.width to it.height })
     }
 
     @Test fun movesScenes() {
