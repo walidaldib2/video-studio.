@@ -35,7 +35,9 @@ class UiTest {
 
     private fun open() {
         ActivityScenario.launch(MainActivity::class.java)
-        compose.onNodeWithText("تجربة —", substring = true).performClick()
+        // Tap the title itself: the middle of the card can fall on its rename/delete buttons.
+        compose.onNodeWithText("تجربة —", substring = true, useUnmergedTree = true).performClick()
+        compose.onNodeWithText("+ صور").assertExists()
     }
 
     @Test fun splitsAndPreviews() {
