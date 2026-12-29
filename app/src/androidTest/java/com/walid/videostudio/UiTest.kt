@@ -59,11 +59,15 @@ class UiTest {
     @Test fun dragsSceneDown() {
         val store = seed()
         open()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("مشهد 2"))
+        compose.onNode(hasScrollToNodeAction()).performScrollToIndex(1)
+        compose.onNodeWithTag("drag-a", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("drag-a", useUnmergedTree = true).performTouchInput {
             down(center)
             advanceEventTime(1000)
-            repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, height / 4f)) }
+            repeat(30) {
+                moveBy(androidx.compose.ui.geometry.Offset(0f, height / 6f))
+                advanceEventTime(32)
+            }
             up()
         }
         compose.waitForIdle()
