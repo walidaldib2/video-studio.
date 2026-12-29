@@ -375,89 +375,52 @@ class MainActivity : ComponentActivity() {
         fun setScene(id: String, edit: (Scene) -> Scene) =
             change { p -> p.copy(scenes = p.scenes.map { if (it.id == id) edit(it) else it }) }
 
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(project.name, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "${project.scenes.size} مشهد • ${"%.0f".format(project.scenes.sumOf { it.durationMs } / 1000f)} ثانية",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ addImages.launch(imagesOnly) }, Modifier.weight(1f), enabled = !busy) { Text("+ صور") }
-                OutlinedButton({ scripting = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("سكريبت") }
-                OutlinedButton({ previewing = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("▶ معاينة") }
+        val listState = rememberLazyListState()
+        var dragging by remember { mutableStateOf("") }
+        var dragY by remember { mutableFloatStateOf(0f) }
+        val latest by rememberUpdatedState(project)
+        val gap = with(LocalDensity.current) { 8.dp.toPx() }
+        // Swaps the dragged card with a neighbour once it passes half of that neighbour.
+        fun dragBy(id: String, delta: Float) {
+            dragY += delta
+            val from = latest.scenes.indexOfFirst { it.id == id }
+            val to = if (dragY > 0) from + 1 else from - 1
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val other = latest.scenes.getOrNull(to)?.let { n -> visible.find { it.key == n.id } }
+            if (other != null && kotlin.math.abs(dragY) > other.size / 2f) {
+                change { it.copy(scenes = it.scenes.moved(from, to)) }
+                dragY -= if (to > from) other.size + gap else -(other.size + gap)
             }
-            Button(
-                onClick = {
-                    busy = true
-                    progress = 0
-                    message = ""
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    exported = null
-                    fun done(error: String?, saved: Uri?) {
-                        exported = saved
-                        busy = false
-                        transformer = null
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        message = error?.let { "فشل التصدير، ومشروعك محفوظ. السبب: $it" } ?: "تم الحفظ في Movies/VideoStudio"
+            val item = visible.find { it.key == id } ?: return
+            val edge = item.offset + dragY
+            if (edge < 0 && delta < 0 || edge + item.size > listState.layoutInfo.viewportEndOffset && delta > 0) {
+                dragY += listState.dispatchRawDelta(delta)
+            }
+        }
+        // The header scrolls with the scenes; only status and export stay pinned.
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(project.name, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "${project.scenes.size} مشهد • ${"%.0f".format(project.scenes.sumOf { it.durationMs } / 1000f)} ثانية",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ addImages.launch(imagesOnly) }, Modifier.weight(1f), enabled = !busy) { Text("+ صور") }
+                        OutlinedButton({ scripting = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("سكريبت") }
+                        OutlinedButton({ previewing = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("▶ معاينة") }
                     }
-                    scope.launch {
-                        val app = context.applicationContext
-                        runCatching {
-                            val (images, sound) = withContext(Dispatchers.IO) { prepareImages(app, project) to buildSoundtrack(app, project) }
-                            export(app, project, images, sound, ::done)
-                        }.onSuccess { transformer = it }.onFailure { done(it.message ?: "خطأ غير معروف", null) }
+                    TextButton({ settings = true }, enabled = !busy) { Text("⚙ إعدادات الفيديو (المقاس والفلتر والترجمة)") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ audioFor = ""; pickAudio.launch("audio/*") }, enabled = !busy) {
+                            Text(if (project.music.isEmpty()) "إضافة موسيقى" else "تغيير الموسيقى")
+                        }
+                        if (project.music.isNotEmpty()) TextButton({ change { it.copy(music = "") } }, enabled = !busy) { Text("إزالة الموسيقى") }
                     }
-                },
-                enabled = !busy && project.scenes.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("تصدير الفيديو ${ASPECT_NAMES[project.aspect]} • ${if (project.hd) "1080p" else "720p"}") }
-            exported?.let { uri ->
-                OutlinedButton(
-                    onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        context.startActivity(Intent.createChooser(send, "مشاركة الفيديو"))
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("مشاركة الفيديو") }
-            }
-            TextButton({ settings = true }, enabled = !busy) { Text("⚙ إعدادات الفيديو (المقاس والفلتر والترجمة)") }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ audioFor = ""; pickAudio.launch("audio/*") }, enabled = !busy) {
-                    Text(if (project.music.isEmpty()) "إضافة موسيقى" else "تغيير الموسيقى")
+                    }
                 }
-                if (project.music.isNotEmpty()) TextButton({ change { it.copy(music = "") } }, enabled = !busy) { Text("إزالة الموسيقى") }
-            }
-            if (busy && transformer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (transformer != null) {
-                Text("جاري التصدير $progress% — خلي التطبيق مفتوح")
-                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-            }
-            if (message.isNotEmpty()) Text(message)
-
-            val listState = rememberLazyListState()
-            var dragging by remember { mutableStateOf("") }
-            var dragY by remember { mutableFloatStateOf(0f) }
-            val latest by rememberUpdatedState(project)
-            val gap = with(LocalDensity.current) { 8.dp.toPx() }
-            // Swaps the dragged card with a neighbour once it passes half of that neighbour.
-            fun dragBy(id: String, delta: Float) {
-                dragY += delta
-                val from = latest.scenes.indexOfFirst { it.id == id }
-                val to = if (dragY > 0) from + 1 else from - 1
-                val visible = listState.layoutInfo.visibleItemsInfo
-                val other = latest.scenes.getOrNull(to)?.let { n -> visible.find { it.key == n.id } }
-                if (other != null && kotlin.math.abs(dragY) > other.size / 2f) {
-                    change { it.copy(scenes = it.scenes.moved(from, to)) }
-                    dragY -= if (to > from) other.size + gap else -(other.size + gap)
-                }
-                val item = visible.find { it.key == id } ?: return
-                val edge = item.offset + dragY
-                if (edge < 0 && delta < 0 || edge + item.size > listState.layoutInfo.viewportEndOffset && delta > 0) {
-                    dragY += listState.dispatchRawDelta(delta)
-                }
-            }
-            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(project.scenes, key = { _, s -> s.id }) { i, scene ->
                     val isOpen = expanded == scene.id
                     Card(
@@ -522,6 +485,48 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+            if (busy && transformer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (transformer != null) {
+                Text("جاري التصدير $progress% — خلي التطبيق مفتوح")
+                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+            }
+            if (message.isNotEmpty()) Text(message)
+
+            Button(
+                onClick = {
+                    busy = true
+                    progress = 0
+                    message = ""
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    exported = null
+                    fun done(error: String?, saved: Uri?) {
+                        exported = saved
+                        busy = false
+                        transformer = null
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        message = error?.let { "فشل التصدير، ومشروعك محفوظ. السبب: $it" } ?: "تم الحفظ في Movies/VideoStudio"
+                    }
+                    scope.launch {
+                        val app = context.applicationContext
+                        runCatching {
+                            val (images, sound) = withContext(Dispatchers.IO) { prepareImages(app, project) to buildSoundtrack(app, project) }
+                            export(app, project, images, sound, ::done)
+                        }.onSuccess { transformer = it }.onFailure { done(it.message ?: "خطأ غير معروف", null) }
+                    }
+                },
+                enabled = !busy && project.scenes.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("تصدير الفيديو ${ASPECT_NAMES[project.aspect]} • ${if (project.hd) "1080p" else "720p"}") }
+            exported?.let { uri ->
+                OutlinedButton(
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(Intent.createChooser(send, "مشاركة الفيديو"))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("مشاركة الفيديو") }
             }
         }
     }

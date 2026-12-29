@@ -41,18 +41,23 @@ class UiTest {
     @Test fun splitsAndPreviews() {
         val store = seed()
         open()
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("مشهد 1"))
         compose.onNodeWithText("مشهد 1").performClick()
+        list.performScrollToNode(hasText("تقسيم"))
         compose.onNodeWithText("تقسيم").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(3, store.load().single().scenes.size)
+        list.performScrollToNode(hasText("▶ معاينة"))
         compose.onNodeWithText("▶ معاينة").performClick()
         compose.onNodeWithText("إغلاق المعاينة").performClick()
-        compose.onNodeWithText("▶ معاينة").assertExists()
+        compose.onNodeWithText("تصدير الفيديو", substring = true).assertIsDisplayed()
     }
 
     @Test fun dragsSceneDown() {
         val store = seed()
         open()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("مشهد 2"))
         compose.onNodeWithTag("drag-a", useUnmergedTree = true).performTouchInput {
             down(center)
             advanceEventTime(1000)
