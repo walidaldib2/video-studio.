@@ -386,10 +386,12 @@ class MainActivity : ComponentActivity() {
             val from = latest.scenes.indexOfFirst { it.id == id }
             val to = if (dragY > 0) from + 1 else from - 1
             val visible = listState.layoutInfo.visibleItemsInfo
-            val other = latest.scenes.getOrNull(to)?.let { n -> visible.find { it.key == n.id } }
-            if (other != null && kotlin.math.abs(dragY) > other.size / 2f) {
+            val neighbour = latest.scenes.getOrNull(to)
+            // A neighbour that is off screen is assumed to be as tall as the dragged card.
+            val other = visible.find { it.key == neighbour?.id }?.size ?: visible.find { it.key == id }?.size
+            if (neighbour != null && other != null && kotlin.math.abs(dragY) > other / 2f) {
                 change { it.copy(scenes = it.scenes.moved(from, to)) }
-                dragY -= if (to > from) other.size + gap else -(other.size + gap)
+                dragY -= if (to > from) other + gap else -(other + gap)
             }
             val item = visible.find { it.key == id } ?: return
             val edge = item.offset + dragY
