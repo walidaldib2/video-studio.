@@ -73,4 +73,17 @@ class UiTest {
         compose.waitForIdle()
         assertEquals(listOf("b", "a"), store.load().single().scenes.map { it.id })
     }
+
+    @Test fun appliesTemplate() {
+        val store = seed()
+        open()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("✨ قوالب جاهزة"))
+        compose.onNodeWithText("✨ قوالب جاهزة").performClick()
+        compose.onNodeWithText("وثائقي").performScrollTo().performClick()
+        compose.onNodeWithText("أيوه").performClick()
+        compose.waitForIdle()
+        val project = store.load().single()
+        assertEquals(true, project.textBox)
+        assertEquals(listOf(FADE, FADE), project.scenes.map { it.transition })
+    }
 }

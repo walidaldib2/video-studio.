@@ -94,7 +94,7 @@ class Captions(private val scene: Scene, private val project: Project) {
         shownWord = word
         shownTitle = showTitle
         val title = if (showTitle) scene.title else ""
-        return textLayer(title, words, word, scene.yellow, project.width, project.height).also { bitmap = it }
+        return textLayer(title, words, word, scene.yellow, project).also { bitmap = it }
     }
 }
 
@@ -190,12 +190,14 @@ fun prepareImages(context: Context, project: Project): List<File> {
 }
 
 /** Title near the top and subtitle near the bottom, on a transparent layer. */
-private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boolean, width: Int, height: Int): Bitmap {
+private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boolean, project: Project): Bitmap {
+    val width = project.width
+    val height = project.height
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val unit = minOf(width, height) / 1080f
     val gold = Color.rgb(255, 209, 64)
-    fun draw(text: CharSequence, size: Float, color: Int, centerY: Float) {
+    fun draw(text: CharSequence, size: Float, color: Int, centerY: Float, box: Boolean = false) {
         if (text.isBlank()) return
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size * unit
@@ -215,6 +217,13 @@ private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boo
         val top = (centerY - layout.height / 2f).coerceIn(0f, maxOf(0f, height - layout.height - 24 * unit))
         canvas.save()
         canvas.translate(70f * unit, top)
+        if (box) {
+            val widest = (0 until layout.lineCount).maxOf { layout.getLineWidth(it) }
+            val pad = 24 * unit
+            val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.argb(170, 0, 0, 0) }
+            canvas.drawRoundRect((layout.width - widest) / 2 - pad, -pad / 2, (layout.width + widest) / 2 + pad,
+                layout.height + pad / 2, pad, pad, shade)
+        }
         // Dark outline first, so text stays readable on bright pictures.
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = paint.textSize * 0.14f
@@ -239,7 +248,9 @@ private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boo
         caption.setSpan(ForegroundColorSpan(gold), start, end, 0)
         if (end < caption.length) caption.setSpan(HiddenSpan(), end, caption.length, 0)
     }
-    draw(caption, 52f, Color.WHITE, height * 0.80f)
+    val size = floatArrayOf(42f, 52f, 66f)[project.textSize.coerceIn(0, 2)]
+    val place = floatArrayOf(0.80f, 0.68f, 0.52f)[project.textPlace.coerceIn(0, 2)]
+    draw(caption, size, Color.WHITE, height * place, project.textBox)
     return bitmap
 }
 

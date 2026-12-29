@@ -182,6 +182,8 @@ class MainActivity : ComponentActivity() {
         }
 
         var previewing by remember { mutableStateOf(false) }
+        var templates by remember { mutableStateOf(false) }
+        var chosen by remember { mutableStateOf<Template?>(null) }
         var scripting by remember { mutableStateOf(false) }
         var script by rememberSaveable { mutableStateOf("") }
         var expanded by rememberSaveable { mutableStateOf("") }
@@ -189,6 +191,27 @@ class MainActivity : ComponentActivity() {
         if (previewing) {
             Preview(project) { previewing = false }
             return
+        }
+        if (templates) AlertDialog(
+            onDismissRequest = { templates = false },
+            title = { Text("قوالب جاهزة") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TEMPLATES.forEach { t ->
+                        OutlinedButton({ chosen = t; templates = false }, Modifier.fillMaxWidth()) {
+                            Column {
+                                Text(t.name, style = MaterialTheme.typography.titleMedium)
+                                Text(t.about, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ templates = false }) { Text("إغلاق") } }
+        )
+        chosen?.let { t ->
+            Confirm("تطبق قالب ${t.name}؟ هيغير الحركة والانتقال والألوان وشكل الكلام. الصور والكلام والصوت زي ما هم.",
+                onNo = { chosen = null }) { change { t.applyTo(it) }; chosen = null }
         }
         if (settings) AlertDialog(
             onDismissRequest = { settings = false },
@@ -209,6 +232,12 @@ class MainActivity : ComponentActivity() {
                     Choices(listOf("جملة كاملة", "كلمة كلمة"), if (project.wordByWord) 1 else 0) { n ->
                         change { it.copy(wordByWord = n == 1) }
                     }
+                    Text("حجم الترجمة")
+                    Choices(TEXT_SIZE_NAMES, project.textSize) { n -> change { it.copy(textSize = n) } }
+                    Text("مكان الترجمة")
+                    Choices(TEXT_PLACE_NAMES, project.textPlace) { n -> change { it.copy(textPlace = n) } }
+                    Text("خلفية ورا الترجمة")
+                    Choices(listOf("من غير", "بخلفية"), if (project.textBox) 1 else 0) { n -> change { it.copy(textBox = n == 1) } }
                 }
             },
             confirmButton = { TextButton({ settings = false }) { Text("تم") } }
@@ -419,6 +448,7 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton({ scripting = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("سكريبت") }
                         OutlinedButton({ previewing = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("▶ معاينة") }
                     }
+                    OutlinedButton({ templates = true }, Modifier.fillMaxWidth(), enabled = !busy && project.scenes.isNotEmpty()) { Text("✨ قوالب جاهزة") }
                     TextButton({ settings = true }, enabled = !busy) { Text("⚙ إعدادات الفيديو (المقاس والفلتر والترجمة)") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ audioFor = ""; pickAudio.launch("audio/*") }, enabled = !busy) {

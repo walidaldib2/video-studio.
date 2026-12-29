@@ -17,7 +17,8 @@ data class Scene(
 }
 data class Project(val id: String, val name: String, val scenes: List<Scene> = emptyList(), val music: String = "",
     val aspect: Int = 0, val hd: Boolean = true, val filter: Int = 0, val wordByWord: Boolean = false,
-    val musicVolume: Int = 60
+    val musicVolume: Int = 60,
+    val textSize: Int = 1, val textPlace: Int = 0, val textBox: Boolean = false
 ) {
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
     val height: Int get() = intArrayOf(1920, 1080, 1080)[aspect] * (if (hd) 3 else 2) / 3
@@ -168,3 +169,26 @@ fun splitScene(scene: Scene, newId: String): Pair<Scene, Scene>? {
     }
     return first to second
 }
+
+val TEXT_SIZE_NAMES = listOf("صغير", "وسط", "كبير")
+val TEXT_PLACE_NAMES = listOf("تحت", "أعلى شوية", "في النص")
+
+/** A ready look. It changes motion, transitions, colours and text style, never the pictures, words or sound. */
+data class Template(
+    val name: String, val about: String, val filter: Int, val wordByWord: Boolean, val textSize: Int,
+    val textPlace: Int, val textBox: Boolean, val move: Int, val strength: Int, val transition: Int,
+    val yellow: Boolean, val musicVolume: Int
+) {
+    fun applyTo(p: Project): Project = p.copy(
+        filter = filter, wordByWord = wordByWord, textSize = textSize, textPlace = textPlace, textBox = textBox,
+        musicVolume = musicVolume,
+        scenes = p.scenes.map { it.copy(move = move, strength = strength, transition = transition, yellow = yellow) }
+    )
+}
+
+val TEMPLATES = listOf(
+    Template("حكاية سينمائية", "حركة هادية، تداخل ناعم، عنوان ذهبي", 1, false, 1, 0, false, AUTO_MOVE, 1, DISSOLVE, true, 50),
+    Template("تيك توك سريع", "كلام كبير كلمة كلمة، حركة قوية، انزلاق", 0, true, 2, 1, false, AUTO_MOVE, 2, SLIDE, true, 75),
+    Template("وثائقي", "ألوان باردة، كلام بخلفية، إظلام بين المشاهد", 2, false, 0, 0, true, AUTO_MOVE, 0, FADE, false, 50),
+    Template("ذكريات", "لون قديم، تقريب بطيء، تداخل", 4, false, 1, 0, true, 0, 0, DISSOLVE, false, 75)
+)

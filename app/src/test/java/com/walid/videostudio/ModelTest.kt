@@ -84,4 +84,17 @@ class ModelTest {
             assertTrue(abs(f.dy) <= f.scale - 1f + 0.0001f)
         }
     }
+
+    @Test fun templateKeepsContent() {
+        val scene = Scene("a", "img", "text", 4, "title", "voice", 2500, voiceVolume = 75, sfx = 2)
+        val before = Project("p", "n", listOf(scene), "music", aspect = 2)
+        TEMPLATES.forEach { template ->
+            val after = template.applyTo(before)
+            val s = after.scenes.single()
+            org.junit.Assert.assertEquals(scene, s.copy(move = scene.move, strength = scene.strength,
+                transition = scene.transition, yellow = scene.yellow))
+            org.junit.Assert.assertEquals("music", after.music)
+            org.junit.Assert.assertEquals(2, after.aspect)
+        }
+    }
 }

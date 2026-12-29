@@ -37,7 +37,8 @@ class Store(private val context: Context) {
                         s.optInt("voiceVolume", 100), s.optInt("strength", 1),
                         s.optLong("audioStartMs"), s.optInt("titleTime"), s.optInt("sfx"))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
-                    p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60))
+                    p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
+                    p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"))
             }
         }.getOrElse {
             // Keep the unreadable file instead of overwriting it on the next save.
@@ -62,7 +63,8 @@ class Store(private val context: Context) {
                     .put("audioStartMs", it.audioStartMs).put("titleTime", it.titleTime).put("sfx", it.sfx))
             }
             array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
-                .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume))
+                .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)
+                .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox))
         }
         val out = file.startWrite()
         try {

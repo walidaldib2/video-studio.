@@ -138,4 +138,26 @@ class ExportTest {
         assertTrue("after", Color.green(at(expectedMs + 100)) > 150)
         meta.release()
     }
+
+    /** The subtitle really moves, grows and gets its box. */
+    @Test fun captionStyleChangesTheDrawnText() {
+        val scene = Scene("a", "", "ترجمة للتجربة", 2)
+        fun rows(p: Project): Pair<Int, Int> {
+            val layer = Captions(scene, p).at(0.5f)
+            var painted = 0
+            var sum = 0L
+            for (y in 0 until layer.height step 4) for (x in 0 until layer.width step 4) {
+                if (Color.alpha(layer.getPixel(x, y)) > 100) { painted++; sum += y }
+            }
+            assertTrue("nothing drawn", painted > 0)
+            return painted to (sum / painted * 100 / layer.height).toInt()
+        }
+        val base = Project("p", "n", listOf(scene))
+        val normal = rows(base)
+        assertTrue("bottom ${normal.second}", normal.second in 74..86)
+        val middle = rows(base.copy(textPlace = 2))
+        assertTrue("middle ${middle.second}", middle.second in 46..58)
+        assertTrue("large", rows(base.copy(textSize = 2)).first > normal.first)
+        assertTrue("box", rows(base.copy(textBox = true)).first > normal.first * 2)
+    }
 }
