@@ -86,4 +86,14 @@ class UiTest {
         assertEquals(true, project.textBox)
         assertEquals(listOf(FADE, FADE), project.scenes.map { it.transition })
     }
+
+    @Test fun addsEndCard() {
+        val store = seed()
+        open()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("🎬 كارت الختام"))
+        compose.onNodeWithText("🎬 كارت الختام").performClick()
+        compose.onNodeWithText("اسم صفحتك").performTextInput("صفحتي")
+        compose.onNodeWithText("ضيف").performClick()
+        compose.waitUntil(10_000) { store.load().single().scenes.size == 3 }
+    }
 }

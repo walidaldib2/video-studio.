@@ -85,6 +85,7 @@ fun Preview(project: Project, onClose: () -> Unit) {
                 .aspectRatio(project.width.toFloat() / project.height, matchHeightConstraintsFirst = project.aspect == 0)
         ) {
             val current = shot
+            val atmosphere = remember(project) { if (project.effects == 1) Atmosphere(project.width, project.height) else null }
             if (current != null) Canvas(Modifier.fillMaxSize()) {
                 val scene = project.scenes[index]
                 val local = (timeMs - starts[index]).coerceIn(0, scene.durationMs)
@@ -112,6 +113,7 @@ fun Preview(project: Project, onClose: () -> Unit) {
                         dstSize = full,
                         alpha = if (scene.transition == DISSOLVE) 1f - p else 1f
                     )
+                    atmosphere?.let { drawImage(it.at(timeMs / 1000f).asImageBitmap(), dstSize = full) }
                     drawRect(Color.Black, alpha = 1f - light)
                 }
             }

@@ -38,7 +38,7 @@ class Store(private val context: Context) {
                         s.optLong("audioStartMs"), s.optInt("titleTime"), s.optInt("sfx"))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
-                    p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"))
+                    p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"))
             }
         }.getOrElse {
             // Keep the unreadable file instead of overwriting it on the next save.
@@ -64,7 +64,7 @@ class Store(private val context: Context) {
             }
             array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)
-                .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox))
+                .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox).put("effects", p.effects))
         }
         val out = file.startWrite()
         try {
@@ -74,6 +74,15 @@ class Store(private val context: Context) {
             file.failWrite(out)
             throw e
         }
+    }
+
+    /** Draws a closing card as an ordinary scene picture. */
+    fun newEndCard(title: String, line: String, width: Int, height: Int): String {
+        val target = File(images, "${UUID.randomUUID()}.jpg")
+        val bitmap = endCard(title, line, width, height)
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        bitmap.recycle()
+        return target.absolutePath
     }
 
     /** Removes images no project uses. Skipped if the projects file was ever unreadable. */

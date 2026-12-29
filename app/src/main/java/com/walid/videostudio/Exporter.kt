@@ -86,15 +86,20 @@ class Captions(private val scene: Scene, private val project: Project) {
     private var shownWord = -2
     private var shownTitle = false
     private var bitmap: Bitmap? = null
+    private var shownStep = -1
 
     fun at(progress: Float): Bitmap {
         val word = if (project.wordByWord && words.isNotEmpty()) wordAt(words, progress) else -1
         val showTitle = titleVisible(scene, progress)
-        bitmap?.let { if (word == shownWord && showTitle == shownTitle) return it }
+        // The title fades and grows in over half a second, in ten steps.
+        val step = if (project.effects == 1 && showTitle && scene.title.isNotBlank())
+            ((progress * scene.durationMs - titleStartMs(scene)) / 50f).toInt().coerceIn(0, 10) else 10
+        bitmap?.let { if (word == shownWord && showTitle == shownTitle && step == shownStep) return it }
+        shownStep = step
         shownWord = word
         shownTitle = showTitle
         val title = if (showTitle) scene.title else ""
-        return textLayer(title, words, word, scene.yellow, project).also { bitmap = it }
+        return textLayer(title, words, word, scene.yellow, project, ease(step / 10f)).also { bitmap = it }
     }
 }
 
@@ -111,6 +116,25 @@ private class CaptionOverlay(private val scene: Scene, private val project: Proj
     override fun release() {
         super.release()
         captions = null
+    }
+}
+
+/** Light and dust above everything, timed from the start of the whole video so it never jumps. */
+@UnstableApi
+private class Dust(private val project: Project, private val startUs: Long) : BitmapOverlay() {
+    private val clock = Clock()
+    private var atmosphere: Atmosphere? = null
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val current = atmosphere ?: Atmosphere(project.width, project.height).also { atmosphere = it }
+        return current.at((startUs + clock.since(presentationTimeUs)) / 1_000_000f)
+    }
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        OverlaySettings.Builder().setScale(2f, 2f).build()
+
+    override fun release() {
+        super.release()
+        atmosphere = null
     }
 }
 
@@ -190,14 +214,14 @@ fun prepareImages(context: Context, project: Project): List<File> {
 }
 
 /** Title near the top and subtitle near the bottom, on a transparent layer. */
-private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boolean, project: Project): Bitmap {
+private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boolean, project: Project, appear: Float): Bitmap {
     val width = project.width
     val height = project.height
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val unit = minOf(width, height) / 1080f
     val gold = Color.rgb(255, 209, 64)
-    fun draw(text: CharSequence, size: Float, color: Int, centerY: Float, box: Boolean = false) {
+    fun draw(text: CharSequence, size: Float, color: Int, centerY: Float, box: Boolean = false, alpha: Float = 1f) {
         if (text.isBlank()) return
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size * unit
@@ -229,6 +253,7 @@ private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boo
         paint.strokeWidth = paint.textSize * 0.14f
         paint.strokeJoin = Paint.Join.ROUND
         paint.color = Color.BLACK
+        paint.alpha = (255 * alpha).toInt()
         build(text.toString().let { plain -> SpannableString(plain).also { copy ->
             (text as? Spanned)?.getSpans(0, text.length, HiddenSpan::class.java)?.forEach {
                 copy.setSpan(it, text.getSpanStart(it), text.getSpanEnd(it), 0)
@@ -236,10 +261,11 @@ private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boo
         } }).draw(canvas)
         paint.style = Paint.Style.FILL
         paint.color = color
+        paint.alpha = (255 * alpha).toInt()
         layout.draw(canvas)
         canvas.restore()
     }
-    draw(title, 88f, if (yellow) gold else Color.WHITE, height * 0.19f)
+    draw(title, 88f, if (yellow) gold else Color.WHITE, height * (0.19f + 0.03f * (1 - appear)), alpha = appear)
     val caption = SpannableString(words.joinToString(" "))
     if (word >= 0) {
         // The spoken word is gold and the words still to come are hidden, so nothing shifts.
@@ -281,6 +307,7 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             if (index > 0 && (scene.transition == DISSOLVE || scene.transition == SLIDE)) {
                 overlays.add(Leaving({ lastFrame(project.scenes[index - 1], index - 1, project) }, scene.transition))
             }
+            if (project.effects == 1) overlays.add(Dust(project, project.scenes.take(index).sumOf { it.durationUs }))
             if (overlays.isNotEmpty()) add(OverlayEffect(ImmutableList.copyOf(overlays)))
             add(Fade(scene, project.scenes.getOrNull(index + 1), durationUs))
         }

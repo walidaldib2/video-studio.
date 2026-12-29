@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
         val open = projects.find { it.id == openId }
         if (open == null) {
             ProjectList(projects, onOpen = { openId = it }, onCreate = { name ->
-                val p = Project(UUID.randomUUID().toString(), name)
+                val p = Project(UUID.randomUUID().toString(), name, effects = 1)
                 update(projects + p)
                 openId = p.id
             }, onRename = { id, name ->
@@ -184,6 +184,9 @@ class MainActivity : ComponentActivity() {
         var previewing by remember { mutableStateOf(false) }
         var templates by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Template?>(null) }
+        var ending by remember { mutableStateOf(false) }
+        var endTitle by rememberSaveable { mutableStateOf("") }
+        var endLine by rememberSaveable { mutableStateOf("تابعنا للمزيد") }
         var scripting by remember { mutableStateOf(false) }
         var script by rememberSaveable { mutableStateOf("") }
         var expanded by rememberSaveable { mutableStateOf("") }
@@ -213,6 +216,32 @@ class MainActivity : ComponentActivity() {
             Confirm("تطبق قالب ${t.name}؟ هيغير الحركة والانتقال والألوان وشكل الكلام. الصور والكلام والصوت زي ما هم.",
                 onNo = { chosen = null }) { change { t.applyTo(it) }; chosen = null }
         }
+        if (ending) AlertDialog(
+            onDismissRequest = { ending = false },
+            title = { Text("كارت الختام") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(endTitle, { endTitle = it }, label = { Text("اسم صفحتك") })
+                    OutlinedTextField(endLine, { endLine = it }, label = { Text("سطر تحته") })
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    ending = false
+                    scope.launch {
+                        val image = withContext(Dispatchers.IO) {
+                            store.newEndCard(endTitle.trim(), endLine.trim(), project.width, project.height)
+                        }
+                        change { p ->
+                            p.copy(scenes = p.scenes + Scene(UUID.randomUUID().toString(), image,
+                                move = 0, strength = 0, transition = FADE))
+                        }
+                        message = "كارت الختام اتضاف في الآخر"
+                    }
+                }, enabled = endTitle.isNotBlank()) { Text("ضيف") }
+            },
+            dismissButton = { TextButton({ ending = false }) { Text("إلغاء") } }
+        )
         if (settings) AlertDialog(
             onDismissRequest = { settings = false },
             title = { Text("إعدادات الفيديو") },
@@ -222,6 +251,8 @@ class MainActivity : ComponentActivity() {
                     Choices(ASPECT_NAMES, project.aspect) { n -> change { it.copy(aspect = n) } }
                     Text("الجودة")
                     Choices(listOf("720p", "1080p"), if (project.hd) 1 else 0) { n -> change { it.copy(hd = n == 1) } }
+                    Text("اللمسة السينمائية (إضاءة وذرات دهبي وعنوان متحرك)")
+                    Choices(listOf("من غير", "شغالة"), project.effects) { n -> change { it.copy(effects = n) } }
                     Text("الفلتر")
                     Choices(FILTER_NAMES, project.filter) { n -> change { it.copy(filter = n) } }
                     Text("مستوى الموسيقى (بتوطى لوحدها وقت الكلام)")
@@ -449,6 +480,7 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton({ previewing = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("▶ معاينة") }
                     }
                     OutlinedButton({ templates = true }, Modifier.fillMaxWidth(), enabled = !busy && project.scenes.isNotEmpty()) { Text("✨ قوالب جاهزة") }
+                    OutlinedButton({ ending = true }, Modifier.fillMaxWidth(), enabled = !busy && project.scenes.isNotEmpty()) { Text("🎬 كارت الختام") }
                     TextButton({ settings = true }, enabled = !busy) { Text("⚙ إعدادات الفيديو (المقاس والفلتر والترجمة)") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ audioFor = ""; pickAudio.launch("audio/*") }, enabled = !busy) {

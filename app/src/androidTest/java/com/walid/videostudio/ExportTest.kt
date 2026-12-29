@@ -160,4 +160,38 @@ class ExportTest {
         assertTrue("large", rows(base.copy(textSize = 2)).first > normal.first)
         assertTrue("box", rows(base.copy(textBox = true)).first > normal.first * 2)
     }
+
+    /** The cinematic look must reach the exported file and keep moving. */
+    @Test fun exportsCinematicLook() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val file = File(context.filesDir, "look.jpg")
+        val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(0, 0, 200)) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val project = Project("l", "ci-look", listOf(Scene("1", file.absolutePath, "", 2, "عنوان")), hd = false, effects = 1)
+        val latch = CountDownLatch(1)
+        var error: String? = null
+        instrumentation.runOnMainSync {
+            export(context, project, prepareImages(context, project), null) { message, _ -> error = message; latch.countDown() }
+        }
+        assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
+        assertNull(error)
+        val meta = MediaMetadataRetriever()
+        meta.setDataSource(File(context.cacheDir, "export.mp4").absolutePath)
+        fun frame(ms: Long) = meta.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        val early = frame(500)
+        val late = frame(1500)
+        // Dark edges, bright centre, and they cover the whole picture.
+        val corner = Color.blue(early.getPixel(4, early.height - 5))
+        val centre = Color.blue(early.getPixel(early.width / 2, early.height / 2))
+        assertTrue("corner $corner centre $centre", centre > 150 && corner < centre - 70)
+        val right = Color.blue(early.getPixel(early.width - 5, early.height - 5))
+        assertTrue("right corner $right", right < centre - 70)
+        var changed = 0
+        for (y in early.height / 3 until early.height step 3) for (x in 0 until early.width step 3) {
+            if (kotlin.math.abs(Color.red(early.getPixel(x, y)) - Color.red(late.getPixel(x, y))) > 40) changed++
+        }
+        assertTrue("moving dust $changed", changed > 20)
+        meta.release()
+    }
 }

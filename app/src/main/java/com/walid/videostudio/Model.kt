@@ -18,7 +18,9 @@ data class Scene(
 data class Project(val id: String, val name: String, val scenes: List<Scene> = emptyList(), val music: String = "",
     val aspect: Int = 0, val hd: Boolean = true, val filter: Int = 0, val wordByWord: Boolean = false,
     val musicVolume: Int = 60,
-    val textSize: Int = 1, val textPlace: Int = 0, val textBox: Boolean = false
+    val textSize: Int = 1, val textPlace: Int = 0, val textBox: Boolean = false,
+    /** 1: gold light, dark edges, drifting dust and an animated title. */
+    val effects: Int = 0
 ) {
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
     val height: Int get() = intArrayOf(1920, 1080, 1080)[aspect] * (if (hd) 3 else 2) / 3
@@ -181,7 +183,7 @@ data class Template(
 ) {
     fun applyTo(p: Project): Project = p.copy(
         filter = filter, wordByWord = wordByWord, textSize = textSize, textPlace = textPlace, textBox = textBox,
-        musicVolume = musicVolume,
+        musicVolume = musicVolume, effects = 1,
         scenes = p.scenes.map { it.copy(move = move, strength = strength, transition = transition, yellow = yellow) }
     )
 }
@@ -192,3 +194,10 @@ val TEMPLATES = listOf(
     Template("وثائقي", "ألوان باردة، كلام بخلفية، إظلام بين المشاهد", 2, false, 0, 0, true, AUTO_MOVE, 0, FADE, false, 50),
     Template("ذكريات", "لون قديم، تقريب بطيء، تداخل", 4, false, 1, 0, true, 0, 0, DISSOLVE, false, 75)
 )
+
+/** When the title first shows inside its scene. */
+fun titleStartMs(scene: Scene): Long = when (scene.titleTime) {
+    2 -> 1000
+    3 -> maxOf(0, scene.durationMs - 2000)
+    else -> 0
+}
