@@ -39,7 +39,7 @@ class ExportTest {
         val latch = CountDownLatch(1)
         var error: String? = null
         instrumentation.runOnMainSync {
-            export(context, project, soundtrack) { message, _ -> error = message; latch.countDown() }
+            export(context, project, prepareImages(context, project), soundtrack) { message, _ -> error = message; latch.countDown() }
         }
         assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
         assertNull(error)
@@ -88,7 +88,7 @@ class ExportTest {
         val latch = CountDownLatch(1)
         var error: String? = null
         instrumentation.runOnMainSync {
-            export(context, project, null) { message, _ -> error = message; latch.countDown() }
+            export(context, project, prepareImages(context, project), null) { message, _ -> error = message; latch.countDown() }
         }
         assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
         assertNull(error)
@@ -98,6 +98,44 @@ class ExportTest {
         assertTrue("size ${frame.width}x${frame.height}", frame.width == frame.height && frame.width <= 720)
         val corner = frame.getPixel(20, 20)
         assertTrue("grey ${Integer.toHexString(corner)}", kotlin.math.abs(Color.red(corner) - Color.blue(corner)) < 30)
+        meta.release()
+    }
+
+    /** Scenes with odd voice lengths must not push later voices away from their pictures. */
+    @Test fun voiceStaysInStepWithPictures() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val scenes = (0 until 8).map { i ->
+            val image = File(context.filesDir, "sync$i.jpg")
+            val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(if (i == 7) Color.GREEN else Color.RED)
+            image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            val voice = File(context.filesDir, "sync$i.wav")
+            // Silence everywhere except the last scene.
+            val loud = if (i == 7) 9000 else 0
+            writeWav(voice, ShortArray(SAMPLE_RATE * 2 * 1010 / 1000) { n -> (loud * kotlin.math.sin(n / 2 * 0.06)).toInt().toShort() })
+            Scene("$i", image.absolutePath, audio = voice.absolutePath, audioMs = 1010, transition = CUT)
+        }
+        val project = Project("y", "ci-sync", scenes, hd = false, filter = 1)
+        val images = prepareImages(context, project)
+        val sound = buildSoundtrack(context, project)
+        val latch = CountDownLatch(1)
+        var error: String? = null
+        instrumentation.runOnMainSync {
+            export(context, project, images, sound) { message, _ -> error = message; latch.countDown() }
+        }
+        assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
+        assertNull(error)
+        val expectedMs = scenes.take(7).sumOf { it.durationUs } / 1000
+        val output = File(context.cacheDir, "export.mp4").absolutePath
+        val samples = decode(output, SAMPLE_RATE * 2 * 12)
+        val onsetMs = samples.indexOfFirst { kotlin.math.abs(it.toInt()) > 3000 } / 2 * 1000L / SAMPLE_RATE
+        assertTrue("voice at $onsetMs, expected $expectedMs", kotlin.math.abs(onsetMs - expectedMs) < 120)
+        val meta = MediaMetadataRetriever()
+        meta.setDataSource(output)
+        fun at(ms: Long) = meta.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!!.getPixel(20, 20)
+        assertTrue("before", Color.red(at(expectedMs - 100)) > 150)
+        assertTrue("after", Color.green(at(expectedMs + 100)) > 150)
         meta.release()
     }
 }

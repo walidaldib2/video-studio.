@@ -3,13 +3,20 @@ package com.walid.videostudio
 data class Scene(
     val id: String, val image: String, val text: String = "", val seconds: Int = 3,
     val title: String = "", val audio: String = "", val audioMs: Long = 0,
-    val yellow: Boolean = false, val move: Int = AUTO_MOVE, val transition: Int = DISSOLVE
+    val yellow: Boolean = false, val move: Int = AUTO_MOVE, val transition: Int = DISSOLVE,
+    val voiceVolume: Int = 100, val strength: Int = 1
 ) {
-    /** A scene with a voice clip lasts exactly as long as the clip. */
-    val durationMs: Long get() = if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
+    /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
+    val frames: Int get() {
+        val ms = if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
+        return ((ms * FPS + 999) / 1000).toInt()
+    }
+    val durationUs: Long get() = frames * 1_000_000L / FPS
+    val durationMs: Long get() = durationUs / 1000
 }
 data class Project(val id: String, val name: String, val scenes: List<Scene> = emptyList(), val music: String = "",
-    val aspect: Int = 0, val hd: Boolean = true, val filter: Int = 0, val wordByWord: Boolean = false
+    val aspect: Int = 0, val hd: Boolean = true, val filter: Int = 0, val wordByWord: Boolean = false,
+    val musicVolume: Int = 60
 ) {
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
     val height: Int get() = intArrayOf(1920, 1080, 1080)[aspect] * (if (hd) 3 else 2) / 3
@@ -42,13 +49,36 @@ fun mixInto(mix: ShortArray, voice: ShortArray, at: Int, gain: Float = 1f) {
     }
 }
 
+const val FPS = 30
+val STRENGTH_NAMES = listOf("هادية", "عادية", "قوية")
+val VOLUME_STEPS = listOf(25, 50, 75, 100, 150)
+
+/** Slow start and slow stop, so a move never jerks and rests still when the transition begins. */
+fun ease(p: Float): Float = p.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+
 const val AUTO_MOVE = -1
 val MOVE_NAMES = listOf("تلقائي", "تقريب", "إبعاد", "يمين وشمال", "فوق وتحت", "ثابت")
 
-fun frameFor(scene: Scene, index: Int, p: Float): Frame = when (scene.move) {
-    AUTO_MOVE -> motion(index, p)
-    4 -> Frame(1f, 0f, 0f)
-    else -> motion(scene.move, p)
+fun frameFor(scene: Scene, index: Int, p: Float): Frame {
+    if (scene.move == 4) return Frame(1f, 0f, 0f)
+    val f = motion(if (scene.move == AUTO_MOVE) index else scene.move, ease(p))
+    // Scaling zoom and offset together keeps the edges covered.
+    val k = floatArrayOf(0.6f, 1f, 1.8f)[scene.strength.coerceIn(0, 2)]
+    return Frame(1f + (f.scale - 1f) * k, f.dx * k, f.dy * k)
+}
+
+/** Music level per sample pair: quieter while someone speaks, with soft ramps, fading out at the end. */
+fun musicGains(spoken: BooleanArray, volume: Float, rate: Int): FloatArray {
+    val out = FloatArray(spoken.size)
+    val step = 1f / (rate * 0.3f)
+    var duck = if (spoken.firstOrNull() == true) 0.25f else 1f
+    for (i in spoken.indices) {
+        val target = if (spoken[i]) 0.25f else 1f
+        duck = if (duck < target) minOf(target, duck + step) else maxOf(target, duck - step)
+        val ending = ((spoken.size - i) / (rate * 1.5f)).coerceAtMost(1f)
+        out[i] = volume * duck * ending
+    }
+    return out
 }
 
 data class ScriptScene(val title: String, val text: String)

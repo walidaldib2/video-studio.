@@ -127,25 +127,30 @@ fun writeWav(file: File, samples: ShortArray) {
     }
 }
 
-/** Voice clips at their scene's start, music looped quietly underneath. Null when there is no sound. */
+/** Voice clips at their scene's start, music looped underneath. Null when there is no sound. */
 fun buildSoundtrack(context: Context, project: Project): File? {
     if (project.music.isEmpty() && project.scenes.none { it.audio.isNotEmpty() }) return null
-    fun samples(ms: Long) = (ms * SAMPLE_RATE / 1000).toInt() * 2
-    val mix = ShortArray(samples(project.scenes.sumOf { it.durationMs }))
+    val perFrame = SAMPLE_RATE / FPS // exact, so sound and picture cannot drift apart
+    val pairs = project.scenes.sumOf { it.frames } * perFrame
+    val mix = ShortArray(pairs * 2)
     if (project.music.isNotEmpty()) {
         val music = decode(project.music, mix.size)
         check(music.isNotEmpty()) { "ملف الموسيقى فاضي" }
-        val gain = if (project.scenes.any { it.audio.isNotEmpty() }) 0.2f else 0.8f
-        var at = 0
-        while (at < mix.size) {
-            mixInto(mix, music, at, gain)
-            at += music.size
+        val spoken = BooleanArray(pairs)
+        var from = 0
+        for (scene in project.scenes) {
+            val to = from + scene.frames * perFrame
+            if (scene.audio.isNotEmpty()) spoken.fill(true, from, to)
+            from = to
         }
+        val gains = musicGains(spoken, project.musicVolume / 100f, SAMPLE_RATE)
+        for (i in mix.indices) mix[i] = (music[i % music.size] * gains[i / 2]).toInt().coerceIn(-32768, 32767).toShort()
     }
-    var startMs = 0L
+    var start = 0
     for (scene in project.scenes) {
-        if (scene.audio.isNotEmpty()) mixInto(mix, decode(scene.audio, samples(scene.durationMs)), samples(startMs))
-        startMs += scene.durationMs
+        val length = scene.frames * perFrame * 2
+        if (scene.audio.isNotEmpty()) mixInto(mix, decode(scene.audio, length), start, scene.voiceVolume / 100f)
+        start += length
     }
     return File(context.cacheDir, "soundtrack.wav").also { writeWav(it, mix) }
 }

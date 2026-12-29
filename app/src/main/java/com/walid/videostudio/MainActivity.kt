@@ -194,6 +194,10 @@ class MainActivity : ComponentActivity() {
                     Choices(listOf("720p", "1080p"), if (project.hd) 1 else 0) { n -> change { it.copy(hd = n == 1) } }
                     Text("الفلتر")
                     Choices(FILTER_NAMES, project.filter) { n -> change { it.copy(filter = n) } }
+                    Text("مستوى الموسيقى (بتوطى لوحدها وقت الكلام)")
+                    Choices(VOLUME_STEPS.map { "$it%" }, VOLUME_STEPS.indexOf(project.musicVolume)) { n ->
+                        change { it.copy(musicVolume = VOLUME_STEPS[n]) }
+                    }
                     Text("الترجمة")
                     Choices(listOf("جملة كاملة", "كلمة كلمة"), if (project.wordByWord) 1 else 0) { n ->
                         change { it.copy(wordByWord = n == 1) }
@@ -387,13 +391,13 @@ class MainActivity : ComponentActivity() {
                         busy = false
                         transformer = null
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        message = error?.let { "فشل التصدير: $it" } ?: "تم الحفظ في Movies/VideoStudio"
+                        message = error?.let { "فشل التصدير، ومشروعك محفوظ. السبب: $it" } ?: "تم الحفظ في Movies/VideoStudio"
                     }
                     scope.launch {
                         val app = context.applicationContext
                         runCatching {
-                            val sound = withContext(Dispatchers.IO) { buildSoundtrack(app, project) }
-                            export(app, project, sound, ::done)
+                            val (images, sound) = withContext(Dispatchers.IO) { prepareImages(app, project) to buildSoundtrack(app, project) }
+                            export(app, project, images, sound, ::done)
                         }.onSuccess { transformer = it }.onFailure { done(it.message ?: "خطأ غير معروف", null) }
                     }
                 },
@@ -492,6 +496,14 @@ class MainActivity : ComponentActivity() {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MOVE_NAMES.forEachIndexed { n, label ->
                 FilterChip(scene.move == n - 1, { edit { it.copy(move = n - 1) } }, { Text(label) }, enabled = !busy)
+            }
+        }
+        Text("قوة الحركة")
+        Choices(STRENGTH_NAMES, scene.strength) { n -> edit { it.copy(strength = n) } }
+        if (scene.audio.isNotEmpty()) {
+            Text("مستوى صوتك في المشهد")
+            Choices(VOLUME_STEPS.map { "$it%" }, VOLUME_STEPS.indexOf(scene.voiceVolume)) { n ->
+                edit { it.copy(voiceVolume = VOLUME_STEPS[n]) }
             }
         }
         if (i > 0) {

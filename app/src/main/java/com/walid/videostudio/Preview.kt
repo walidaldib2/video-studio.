@@ -1,7 +1,6 @@
 package com.walid.videostudio
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -12,8 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -52,10 +49,9 @@ fun Preview(project: Project, onClose: () -> Unit) {
                 if (i != loaded) {
                     val scene = project.scenes[i]
                     shot = withContext(Dispatchers.IO) {
-                        val options = BitmapFactory.Options().apply { inSampleSize = 2 }
                         val moving = scene.transition == DISSOLVE || scene.transition == SLIDE
                         Shot(
-                            checkNotNull(BitmapFactory.decodeFile(scene.image, options)),
+                            sceneBitmap(scene, project),
                             Captions(scene, project),
                             if (i > 0 && moving) lastFrame(project.scenes[i - 1], i - 1, project) else null
                         )
@@ -95,16 +91,8 @@ fun Preview(project: Project, onClose: () -> Unit) {
                 val frame = frameFor(scene, index, local.toFloat() / scene.durationMs)
                 val next = project.scenes.getOrNull(index + 1)
                 val light = brightness(scene, next, local * 1000, scene.durationMs * 1000)
-                val m = filterMatrix(project.filter)
-                val tint = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-                    m[0], m[1], m[2], 0f, 0f, m[3], m[4], m[5], 0f, 0f, m[6], m[7], m[8], 0f, 0f, 0f, 0f, 0f, 1f, 0f
-                )))
                 val image = current.image
                 val full = IntSize(size.width.toInt(), size.height.toInt())
-                // Same centre crop as the export.
-                val cover = maxOf(size.width / image.width, size.height / image.height)
-                val w = image.width * cover
-                val h = image.height * cover
                 clipRect {
                     withTransform({
                         translate(frame.dx * size.width / 2, -frame.dy * size.height / 2)
@@ -112,13 +100,11 @@ fun Preview(project: Project, onClose: () -> Unit) {
                     }) {
                         drawImage(
                             image.asImageBitmap(),
-                            dstOffset = IntOffset(((size.width - w) / 2).toInt(), ((size.height - h) / 2).toInt()),
-                            dstSize = IntSize(w.toInt(), h.toInt()),
-                            colorFilter = tint
+                            dstSize = full
                         )
                     }
                     drawImage(current.captions.at(local.toFloat() / scene.durationMs).asImageBitmap(), dstSize = full)
-                    val p = (local * 1000f / TRANSITION_US).coerceIn(0f, 1f)
+                    val p = ease(local * 1000f / TRANSITION_US)
                     val leaving = current.leaving
                     if (leaving != null && p < 1f) drawImage(
                         leaving.asImageBitmap(),

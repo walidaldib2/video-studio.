@@ -33,9 +33,10 @@ class Store(private val context: Context) {
                     val s = scenes.getJSONObject(j)
                     Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"),
                         s.optString("title"), s.optString("audio"), s.optLong("audioMs"),
-                        s.optBoolean("yellow"), s.optInt("move", AUTO_MOVE), s.optInt("transition", DISSOLVE))
+                        s.optBoolean("yellow"), s.optInt("move", AUTO_MOVE), s.optInt("transition", DISSOLVE),
+                        s.optInt("voiceVolume", 100), s.optInt("strength", 1))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
-                    p.optInt("filter"), p.optBoolean("wordByWord"))
+                    p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60))
             }
         }.getOrElse {
             // Keep the unreadable file instead of overwriting it on the next save.
@@ -55,10 +56,11 @@ class Store(private val context: Context) {
             p.scenes.forEach {
                 scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds)
                     .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs)
-                    .put("yellow", it.yellow).put("move", it.move).put("transition", it.transition))
+                    .put("yellow", it.yellow).put("move", it.move).put("transition", it.transition)
+                    .put("voiceVolume", it.voiceVolume).put("strength", it.strength))
             }
             array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
-                .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord))
+                .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume))
         }
         val out = file.startWrite()
         try {

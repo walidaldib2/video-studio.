@@ -34,6 +34,28 @@ class ModelTest {
         assertEquals(720 to 720, Project("p", "n", aspect = 2, hd = false).let { it.width to it.height })
     }
 
+    @Test fun durationsAreWholeFrames() {
+        val scene = Scene("s", "i", audio = "a", audioMs = 1010)
+        assertEquals(31, scene.frames)
+        assertEquals(1_033_333L, scene.durationUs)
+        assertEquals(90, Scene("s", "i").frames)
+    }
+
+    @Test fun strongEasedMovesStayInsideTheImage() {
+        for (move in -1..4) for (strength in 0..2) for (step in 0..10) {
+            val f = frameFor(Scene("s", "i", move = move, strength = strength), 2, step / 10f)
+            assertTrue(abs(f.dx) <= f.scale - 1f + 0.0001f && abs(f.dy) <= f.scale - 1f + 0.0001f)
+        }
+    }
+
+    @Test fun musicDucksUnderSpeechAndFadesOut() {
+        val spoken = BooleanArray(4000) { it >= 2000 }
+        val gains = musicGains(spoken, 1f, 1000)
+        assertEquals(1f, gains[100], 0.001f)
+        assertEquals(0.25f * 1000 / 1500, gains[3000], 0.001f)
+        assertTrue(gains.last() < 0.01f)
+    }
+
     @Test fun movesScenes() {
         assertEquals(listOf(2, 1, 3), listOf(1, 2, 3).moved(1, 0))
         assertEquals(listOf(1, 2, 3), listOf(1, 2, 3).moved(0, -1))

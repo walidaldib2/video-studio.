@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RectF
 import android.text.SpannableString
+import android.text.Spanned
 import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
 import androidx.media3.effect.OverlaySettings
@@ -62,14 +63,6 @@ private class CameraMove(private val scene: Scene, private val index: Int, priva
     }
 }
 
-@UnstableApi
-private class ColorFilterEffect(private val m: FloatArray) : RgbMatrix {
-    // Media3 wants a column-major 4x4 matrix.
-    override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean) = floatArrayOf(
-        m[0], m[3], m[6], 0f, m[1], m[4], m[7], 0f, m[2], m[5], m[8], 0f, 0f, 0f, 0f, 1f
-    )
-}
-
 /** Fade from black on the way in, and to black when the next scene fades in. */
 fun brightness(scene: Scene, next: Scene?, localUs: Long, durationUs: Long): Float {
     var k = 1f
@@ -101,40 +94,53 @@ class Captions(private val scene: Scene, private val project: Project) {
     }
 }
 
+// Overlays create their bitmaps only while their scene renders, and drop them afterwards.
 @UnstableApi
-private class CaptionOverlay(private val captions: Captions, private val durationUs: Long) : BitmapOverlay() {
+private class CaptionOverlay(private val scene: Scene, private val project: Project) : BitmapOverlay() {
     private val clock = Clock()
-    override fun getBitmap(presentationTimeUs: Long): Bitmap =
-        captions.at(clock.since(presentationTimeUs).toFloat() / durationUs)
+    private var captions: Captions? = null
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val current = captions ?: Captions(scene, project).also { captions = it }
+        return current.at(clock.since(presentationTimeUs).toFloat() / scene.durationUs)
+    }
+
+    override fun release() {
+        super.release()
+        captions = null
+    }
 }
 
 /** The previous scene's last frame, dissolving or sliding away over the new one. */
 @UnstableApi
-private class Leaving(private val frame: Bitmap, private val transition: Int) : BitmapOverlay() {
+private class Leaving(private val make: () -> Bitmap, private val transition: Int) : BitmapOverlay() {
     private val clock = Clock()
+    private var frame: Bitmap? = null
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         clock.since(presentationTimeUs)
-        return frame
+        return frame ?: make().also { frame = it }
     }
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-        val p = (clock.since(presentationTimeUs).toFloat() / TRANSITION_US).coerceIn(0f, 1f)
+        val p = ease(clock.since(presentationTimeUs).toFloat() / TRANSITION_US)
         val settings = OverlaySettings.Builder()
         if (p >= 1f) settings.setAlphaScale(0f)
         else if (transition == DISSOLVE) settings.setAlphaScale(1f - p)
         else settings.setBackgroundFrameAnchor(-p, 0f).setOverlayFrameAnchor(p, 0f)
         return settings.build()
     }
+
+    override fun release() {
+        super.release()
+        frame = null
+    }
 }
 
-/** What a scene looks like at its end; the start of the next transition. */
-fun lastFrame(scene: Scene, index: Int, project: Project): Bitmap {
-    val image = checkNotNull(BitmapFactory.decodeFile(scene.image)) { "صورة مشهد ناقصة" }
+/** The scene image cropped to the output shape with the filter applied, so preview and export match. */
+fun sceneBitmap(scene: Scene, project: Project): Bitmap {
+    val image = checkNotNull(BitmapFactory.decodeFile(scene.image)) { "صورة مشهد ناقصة أو تالفة" }
     val w = project.width
     val h = project.height
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(result)
-    val f = frameFor(scene, index, 1f)
     val cover = maxOf(w.toFloat() / image.width, h.toFloat() / image.height)
     val m = filterMatrix(project.filter)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -142,16 +148,41 @@ fun lastFrame(scene: Scene, index: Int, project: Project): Bitmap {
             m[0], m[1], m[2], 0f, 0f, m[3], m[4], m[5], 0f, 0f, m[6], m[7], m[8], 0f, 0f, 0f, 0f, 0f, 1f, 0f
         ))
     }
+    val left = (w - image.width * cover) / 2
+    val top = (h - image.height * cover) / 2
+    Canvas(result).drawBitmap(image, null, RectF(left, top, left + image.width * cover, top + image.height * cover), paint)
+    image.recycle()
+    return result
+}
+
+/** What a scene looks like at its end; the start of the next transition. */
+fun lastFrame(scene: Scene, index: Int, project: Project): Bitmap {
+    val image = sceneBitmap(scene, project)
+    val w = project.width
+    val h = project.height
+    val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(result)
+    val f = frameFor(scene, index, 1f)
     canvas.save()
     canvas.translate(f.dx * w / 2, -f.dy * h / 2)
     canvas.scale(f.scale, f.scale, w / 2f, h / 2f)
-    val left = (w - image.width * cover) / 2
-    val top = (h - image.height * cover) / 2
-    canvas.drawBitmap(image, null, RectF(left, top, left + image.width * cover, top + image.height * cover), paint)
+    canvas.drawBitmap(image, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
     canvas.restore()
     canvas.drawBitmap(Captions(scene, project.copy(wordByWord = false)).at(1f), 0f, 0f, null)
     image.recycle()
     return result
+}
+
+/** Writes the prepared images. Heavy work: call off the main thread. */
+fun prepareImages(context: Context, project: Project): List<File> {
+    val folder = File(context.cacheDir, "frames").apply { deleteRecursively(); mkdirs() }
+    return project.scenes.mapIndexed { index, scene ->
+        val bitmap = sceneBitmap(scene, project)
+        val file = File(folder, "$index.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        bitmap.recycle()
+        file
+    }
 }
 
 /** Title near the top and subtitle near the bottom, on a transparent layer. */
@@ -164,16 +195,34 @@ private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boo
         if (text.isBlank()) return
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size * unit
-            this.color = color
             typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(10f * unit, 0f, 4f * unit, Color.BLACK)
         }
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, (width - 140 * unit).toInt())
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
-            .build()
+        fun build(content: CharSequence) =
+            StaticLayout.Builder.obtain(content, 0, content.length, paint, (width - 140 * unit).toInt())
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
+                .build()
+        // Long sentences shrink until they fit in three lines.
+        var layout = build(text)
+        while (layout.lineCount > 3 && paint.textSize > 30 * unit) {
+            paint.textSize *= 0.9f
+            layout = build(text)
+        }
+        val top = (centerY - layout.height / 2f).coerceIn(0f, maxOf(0f, height - layout.height - 24 * unit))
         canvas.save()
-        canvas.translate(70f * unit, centerY - layout.height / 2f)
+        canvas.translate(70f * unit, top)
+        // Dark outline first, so text stays readable on bright pictures.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = paint.textSize * 0.14f
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = Color.BLACK
+        build(text.toString().let { plain -> SpannableString(plain).also { copy ->
+            (text as? Spanned)?.getSpans(0, text.length, HiddenSpan::class.java)?.forEach {
+                copy.setSpan(it, text.getSpanStart(it), text.getSpanEnd(it), 0)
+            }
+        } }).draw(canvas)
+        paint.style = Paint.Style.FILL
+        paint.color = color
         layout.draw(canvas)
         canvas.restore()
     }
@@ -199,32 +248,30 @@ private class HiddenSpan : CharacterStyle() {
 
 /** Must be called from the main thread. `soundtrack` comes from buildSoundtrack (or null for silence). */
 @UnstableApi
-fun export(context: Context, project: Project, soundtrack: File?, onDone: (String?, Uri?) -> Unit): Transformer {
+fun export(context: Context, project: Project, images: List<File>, soundtrack: File?, onDone: (String?, Uri?) -> Unit): Transformer {
     val output = File(context.cacheDir, "export.mp4").apply { delete() }
     val items = project.scenes.mapIndexed { index, scene ->
-        val durationMs = scene.durationMs
-        val durationUs = durationMs * 1000
+        val durationUs = scene.durationUs
         val media = MediaItem.Builder()
-            .setUri(Uri.fromFile(File(scene.image)))
-            .setImageDurationMs(durationMs)
+            .setUri(Uri.fromFile(images[index]))
+            .setImageDurationMs((durationUs + 999) / 1000)
             .build()
         val effects = buildList<Effect> {
             add(Presentation.createForWidthAndHeight(project.width, project.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
             add(CameraMove(scene, index, durationUs))
-            if (project.filter != 0) add(ColorFilterEffect(filterMatrix(project.filter)))
             val overlays = mutableListOf<TextureOverlay>()
             if (scene.title.isNotBlank() || scene.text.isNotBlank()) {
-                overlays.add(CaptionOverlay(Captions(scene, project), durationUs))
+                overlays.add(CaptionOverlay(scene, project))
             }
             if (index > 0 && (scene.transition == DISSOLVE || scene.transition == SLIDE)) {
-                overlays.add(Leaving(lastFrame(project.scenes[index - 1], index - 1, project), scene.transition))
+                overlays.add(Leaving({ lastFrame(project.scenes[index - 1], index - 1, project) }, scene.transition))
             }
             if (overlays.isNotEmpty()) add(OverlayEffect(ImmutableList.copyOf(overlays)))
             add(Fade(scene, project.scenes.getOrNull(index + 1), durationUs))
         }
         EditedMediaItem.Builder(media)
             .setDurationUs(durationUs)
-            .setFrameRate(30)
+            .setFrameRate(FPS)
             .setEffects(Effects(emptyList(), effects))
             .build()
     }
