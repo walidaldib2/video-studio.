@@ -389,6 +389,7 @@ class MainActivity : ComponentActivity() {
             val neighbour = latest.scenes.getOrNull(to)
             // A neighbour that is off screen is assumed to be as tall as the dragged card.
             val other = visible.find { it.key == neighbour?.id }?.size ?: visible.find { it.key == id }?.size
+            android.util.Log.d("VSDRAG", "d=$dragY from=$from to=$to other=$other items=${visible.map { "${it.key}:${it.offset}:${it.size}" }}")
             if (neighbour != null && other != null && kotlin.math.abs(dragY) > (other + gap) / 2f) {
                 // Keep the scroll position: LazyColumn would otherwise follow the first visible card.
                 listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
@@ -454,9 +455,9 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.testTag("drag-${scene.id}").padding(12.dp)
                                             .pointerInput(scene.id, busy) {
                                                 if (!busy) detectDragGesturesAfterLongPress(
-                                                    onDragStart = { dragging = scene.id; dragY = 0f },
+                                                    onDragStart = { android.util.Log.d("VSDRAG", "start ${scene.id}"); dragging = scene.id; dragY = 0f },
                                                     onDragEnd = { dragging = ""; dragY = 0f },
-                                                    onDragCancel = { dragging = ""; dragY = 0f }
+                                                    onDragCancel = { android.util.Log.d("VSDRAG", "cancel"); dragging = ""; dragY = 0f }
                                                 ) { pointer, amount -> pointer.consume(); dragBy(scene.id, amount.y) }
                                             }
                                     )

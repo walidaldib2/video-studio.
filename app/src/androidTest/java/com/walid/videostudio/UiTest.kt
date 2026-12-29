@@ -71,6 +71,8 @@ class UiTest {
             up()
         }
         compose.waitForIdle()
-        assertEquals(listOf("b", "a"), store.load().single().scenes.map { it.id })
+        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("logcat -d -s VSDRAG")
+        val log = android.os.ParcelFileDescriptor.AutoCloseInputStream(shell).bufferedReader().readText()
+        assertEquals(log.takeLast(3000), listOf("b", "a"), store.load().single().scenes.map { it.id })
     }
 }
