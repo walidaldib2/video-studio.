@@ -70,7 +70,7 @@ class Store(private val context: Context) {
     fun deleteUnusedImages(projects: List<Project>) {
         if (!file.baseFile.exists() || File(context.filesDir, "projects.bad.json").exists()) return
         val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio) } + p.music }.toSet()
-        (images.listFiles().orEmpty() + sounds.listFiles().orEmpty())
+        listOf(images, sounds).flatMap { it.listFiles()?.toList() ?: emptyList() }
             .filter { it.absolutePath !in used }.forEach { it.delete() }
     }
 
