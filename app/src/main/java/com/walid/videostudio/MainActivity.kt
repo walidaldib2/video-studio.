@@ -21,6 +21,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -36,6 +39,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+private val SCRIPT_PROMPT = """اكتب سكريبت فيديو تيك توك مدته 45-50 ثانية بالعامية المصرية عن: [الموضوع]
+ابدأ بخطاف قوي، بعده المشكلة، ثم الحل، وخاتمة.
+قسمه لحوالي 15 مشهد بالشكل ده بالظبط:
+
+مشهد 1
+التعليق: (الجملة اللي هتتقال)
+العنوان: (عنوان كبير قصير، أو لا)
+الصورة: (وصف المشهد بالإنجليزي)
+"""
+
 @UnstableApi
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,7 +56,13 @@ class MainActivity : ComponentActivity() {
         val store = Store(applicationContext)
         if (savedInstanceState == null) store.deleteUnusedImages(store.load())
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFFFFC94D), onPrimary = Color(0xFF231A00),
+                    background = Color(0xFF0E0F13), surface = Color(0xFF0E0F13),
+                    surfaceVariant = Color(0xFF1B1D24), surfaceContainerHighest = Color(0xFF1B1D24)
+                )
+            ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Surface(Modifier.fillMaxSize()) {
                         Box(Modifier.safeDrawingPadding()) { App(store) }
@@ -138,6 +157,45 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        var previewing by remember { mutableStateOf(false) }
+        var scripting by remember { mutableStateOf(false) }
+        var script by rememberSaveable { mutableStateOf("") }
+        var expanded by rememberSaveable { mutableStateOf("") }
+        val clipboard = LocalClipboardManager.current
+        if (previewing) {
+            Preview(project) { previewing = false }
+            return
+        }
+        if (scripting) AlertDialog(
+            onDismissRequest = { scripting = false },
+            title = { Text("سكريبت ChatGPT") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("ضيف الصور الأول، وبعدين الصق السكريبت. كل مشهد هياخد عنوانه وترجمته بالترتيب.")
+                    TextButton({ clipboard.setText(AnnotatedString(SCRIPT_PROMPT)) }) { Text("انسخ الطلب لـ ChatGPT") }
+                    OutlinedTextField(script, { script = it }, label = { Text("الصق الرد هنا") },
+                        modifier = Modifier.fillMaxWidth().height(180.dp))
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    val parsed = parseScript(script)
+                    message = when {
+                        parsed.isEmpty() -> "ملقتش مشاهد. استخدم الطلب الجاهز لـ ChatGPT."
+                        parsed.size != project.scenes.size -> "السكريبت ${parsed.size} مشهد والصور ${project.scenes.size}"
+                        else -> "اتوزع على ${parsed.size} مشهد"
+                    }
+                    change { p ->
+                        p.copy(scenes = p.scenes.mapIndexed { i, scene ->
+                            parsed.getOrNull(i)?.let { scene.copy(title = it.title, text = it.text) } ?: scene
+                        })
+                    }
+                    scripting = false
+                }) { Text("وزّع على المشاهد") }
+            },
+            dismissButton = { TextButton({ scripting = false }) { Text("إلغاء") } }
+        )
+
         // Block leaving the editor while a long operation runs.
         BackHandler(enabled = busy) {}
 
@@ -203,8 +261,14 @@ class MainActivity : ComponentActivity() {
 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(project.name, style = MaterialTheme.typography.headlineSmall)
-            Button(onClick = { addImages.launch(imagesOnly) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text("إضافة صور")
+            Text(
+                "${project.scenes.size} مشهد • ${"%.0f".format(project.scenes.sumOf { it.durationMs } / 1000f)} ثانية",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ addImages.launch(imagesOnly) }, Modifier.weight(1f), enabled = !busy) { Text("+ صور") }
+                OutlinedButton({ scripting = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("سكريبت") }
+                OutlinedButton({ previewing = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("▶ معاينة") }
             }
             Button(
                 onClick = {
@@ -244,42 +308,88 @@ class MainActivity : ComponentActivity() {
 
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(project.scenes, key = { _, s -> s.id }) { i, scene ->
+                    val isOpen = expanded == scene.id
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("مشهد ${i + 1}")
-                            Thumbnail(scene.image)
-                            OutlinedTextField(
-                                scene.title, { v -> setScene(scene.id) { it.copy(title = v) } },
-                                label = { Text("عنوان كبير (اختياري)") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton({ audioFor = scene.id; pickAudio.launch("audio/*") }, enabled = !busy) {
-                                    Text(if (scene.audio.isEmpty()) "إضافة تعليق صوتي" else "تغيير الصوت")
+                            Row(
+                                Modifier.fillMaxWidth().clickable { expanded = if (isOpen) "" else scene.id },
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Thumbnail(scene.image)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("مشهد ${i + 1}", color = MaterialTheme.colorScheme.primary)
+                                    Text(scene.title.ifBlank { scene.text.ifBlank { "اضغط للتعديل" } }, maxLines = 2)
+                                    Text(
+                                        "${"%.1f".format(scene.durationMs / 1000f)} ث" +
+                                            (if (scene.audio.isNotEmpty()) " • 🎙 صوت" else "") +
+                                            " • ${MOVE_NAMES[scene.move + 1]}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
-                                if (scene.audio.isNotEmpty()) TextButton(
-                                    { setScene(scene.id) { it.copy(audio = "", audioMs = 0) } }, enabled = !busy
-                                ) { Text("إزالة") }
+                                Text(if (isOpen) "▲" else "▼")
                             }
-                            OutlinedTextField(
-                                scene.text, { v -> setScene(scene.id) { it.copy(text = v) } },
-                                label = { Text("الترجمة تحت") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+                            if (isOpen) SceneTools(
+                                scene, i, project.scenes.lastIndex, busy,
+                                edit = { f -> setScene(scene.id, f) },
+                                onUp = { change { it.copy(scenes = it.scenes.moved(i, i - 1)) } },
+                                onDown = { change { it.copy(scenes = it.scenes.moved(i, i + 1)) } },
+                                onDuplicate = {
+                                    change { p -> p.copy(scenes = p.scenes.toMutableList().apply {
+                                        add(i + 1, scene.copy(id = UUID.randomUUID().toString()))
+                                    }) }
+                                },
+                                onImage = { replacing = scene.id; replaceImage.launch(imagesOnly) },
+                                onAudio = { audioFor = scene.id; pickAudio.launch("audio/*") },
+                                onDelete = { deletingScene = scene.id }
                             )
-                            if (scene.audio.isNotEmpty()) Text("المدة حسب الصوت: ${"%.1f".format(scene.durationMs / 1000f)} ث")
-                            else Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton({ setScene(scene.id) { it.copy(seconds = (it.seconds - 1).coerceAtLeast(1)) } }, enabled = !busy) { Text("−") }
-                                Text("${scene.seconds} ث")
-                                TextButton({ setScene(scene.id) { it.copy(seconds = (it.seconds + 1).coerceAtMost(30)) } }, enabled = !busy) { Text("+") }
-                            }
-                            Row {
-                                TextButton({ change { it.copy(scenes = it.scenes.moved(i, i - 1)) } }, enabled = !busy && i > 0) { Text("لفوق") }
-                                TextButton({ change { it.copy(scenes = it.scenes.moved(i, i + 1)) } }, enabled = !busy && i < project.scenes.lastIndex) { Text("لتحت") }
-                                TextButton({ replacing = scene.id; replaceImage.launch(imagesOnly) }, enabled = !busy) { Text("تغيير") }
-                                TextButton({ deletingScene = scene.id }, enabled = !busy) { Text("حذف") }
-                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun SceneTools(
+        scene: Scene, i: Int, last: Int, busy: Boolean, edit: ((Scene) -> Scene) -> Unit,
+        onUp: () -> Unit, onDown: () -> Unit, onDuplicate: () -> Unit,
+        onImage: () -> Unit, onAudio: () -> Unit, onDelete: () -> Unit
+    ) {
+        OutlinedTextField(
+            scene.title, { v -> edit { it.copy(title = v) } },
+            label = { Text("العنوان الكبير") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!scene.yellow, { edit { it.copy(yellow = false) } }, { Text("أبيض") }, enabled = !busy)
+            FilterChip(scene.yellow, { edit { it.copy(yellow = true) } }, { Text("أصفر") }, enabled = !busy)
+        }
+        OutlinedTextField(
+            scene.text, { v -> edit { it.copy(text = v) } },
+            label = { Text("الترجمة تحت") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+        )
+        Text("حركة الكاميرا")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MOVE_NAMES.forEachIndexed { n, label ->
+                FilterChip(scene.move == n - 1, { edit { it.copy(move = n - 1) } }, { Text(label) }, enabled = !busy)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onAudio, enabled = !busy) { Text(if (scene.audio.isEmpty()) "🎙 إضافة تعليق" else "تغيير الصوت") }
+            if (scene.audio.isNotEmpty()) TextButton({ edit { it.copy(audio = "", audioMs = 0) } }, enabled = !busy) { Text("إزالة الصوت") }
+        }
+        if (scene.audio.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("المدة")
+            TextButton({ edit { it.copy(seconds = (it.seconds - 1).coerceAtLeast(1)) } }, enabled = !busy) { Text("−") }
+            Text("${scene.seconds} ث")
+            TextButton({ edit { it.copy(seconds = (it.seconds + 1).coerceAtMost(30)) } }, enabled = !busy) { Text("+") }
+        }
+        FlowRow {
+            TextButton(onUp, enabled = !busy && i > 0) { Text("لفوق") }
+            TextButton(onDown, enabled = !busy && i < last) { Text("لتحت") }
+            TextButton(onDuplicate, enabled = !busy) { Text("تكرار") }
+            TextButton(onImage, enabled = !busy) { Text("تغيير الصورة") }
+            TextButton(onDelete, enabled = !busy) { Text("حذف") }
         }
     }
 
@@ -301,7 +411,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         bitmap?.let {
-            Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(160.dp), contentScale = ContentScale.Fit)
+            Image(it.asImageBitmap(), null, Modifier.size(72.dp, 112.dp), contentScale = ContentScale.Crop)
         }
     }
 }

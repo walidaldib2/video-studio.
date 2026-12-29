@@ -2,7 +2,8 @@ package com.walid.videostudio
 
 data class Scene(
     val id: String, val image: String, val text: String = "", val seconds: Int = 3,
-    val title: String = "", val audio: String = "", val audioMs: Long = 0
+    val title: String = "", val audio: String = "", val audioMs: Long = 0,
+    val yellow: Boolean = false, val move: Int = AUTO_MOVE
 ) {
     /** A scene with a voice clip lasts exactly as long as the clip. */
     val durationMs: Long get() = if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
@@ -39,3 +40,38 @@ fun mixInto(mix: ShortArray, voice: ShortArray, at: Int, gain: Float = 1f) {
 /** Brightness for a fade in and out at both ends of a scene. */
 fun fade(timeUs: Long, durationUs: Long, fadeUs: Long = 250_000): Float =
     (minOf(timeUs, durationUs - timeUs).toFloat() / fadeUs).coerceIn(0f, 1f)
+
+const val AUTO_MOVE = -1
+val MOVE_NAMES = listOf("تلقائي", "تقريب", "إبعاد", "يمين وشمال", "فوق وتحت", "ثابت")
+
+fun frameFor(scene: Scene, index: Int, p: Float): Frame = when (scene.move) {
+    AUTO_MOVE -> motion(index, p)
+    4 -> Frame(1f, 0f, 0f)
+    else -> motion(scene.move, p)
+}
+
+data class ScriptScene(val title: String, val text: String)
+
+/** Reads ChatGPT's "مشهد N / التعليق: / العنوان:" format. Other lines are ignored. */
+fun parseScript(script: String): List<ScriptScene> {
+    val result = mutableListOf<ScriptScene>()
+    var title = ""
+    var text = ""
+    var open = false
+    fun close() {
+        if (open && (title.isNotEmpty() || text.isNotEmpty())) result.add(ScriptScene(title, text))
+        title = ""
+        text = ""
+    }
+    for (raw in script.lines()) {
+        val line = raw.replace("*", "").replace("#", "").trim().removePrefix("- ")
+        val value = line.substringAfter(':', "").trim()
+        when {
+            line.startsWith("مشهد") || line.startsWith("المشهد") -> { close(); open = true }
+            line.startsWith("التعليق") -> { open = true; text = value }
+            line.startsWith("العنوان") -> { open = true; title = if (value == "لا") "" else value }
+        }
+    }
+    close()
+    return result
+}

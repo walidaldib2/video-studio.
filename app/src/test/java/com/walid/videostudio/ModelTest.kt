@@ -19,6 +19,15 @@ class ModelTest {
         assertEquals(0f, fade(2_000_000, 2_000_000), 0f)
     }
 
+    @Test fun readsChatGptScript() {
+        val script = "**مشهد 1**\nالتعليق: لو الموظف سرق الأضواء\nالعنوان: لا\nالصورة: stage\n\nمشهد 2\nالتعليق: أوعى\nالعنوان: خد بالك"
+        assertEquals(
+            listOf(ScriptScene("", "لو الموظف سرق الأضواء"), ScriptScene("خد بالك", "أوعى")),
+            parseScript(script)
+        )
+        assertEquals(emptyList<ScriptScene>(), parseScript("كلام عادي"))
+    }
+
     @Test fun movesScenes() {
         assertEquals(listOf(2, 1, 3), listOf(1, 2, 3).moved(1, 0))
         assertEquals(listOf(1, 2, 3), listOf(1, 2, 3).moved(0, -1))

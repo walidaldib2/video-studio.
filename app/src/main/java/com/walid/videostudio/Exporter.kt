@@ -35,11 +35,11 @@ import androidx.media3.transformer.Transformer
 import java.io.File
 
 @UnstableApi
-private class CameraMove(private val index: Int, private val durationUs: Long) : MatrixTransformation {
+private class CameraMove(private val scene: Scene, private val index: Int, private val durationUs: Long) : MatrixTransformation {
     private var startUs = -1L
     override fun getMatrix(presentationTimeUs: Long): Matrix {
         if (startUs < 0) startUs = presentationTimeUs
-        val f = motion(index, (presentationTimeUs - startUs).toFloat() / durationUs)
+        val f = frameFor(scene, index, (presentationTimeUs - startUs).toFloat() / durationUs)
         return Matrix().apply {
             postScale(f.scale, f.scale)
             postTranslate(f.dx, f.dy)
@@ -58,7 +58,7 @@ private class Fade(private val durationUs: Long) : RgbMatrix {
 }
 
 /** Title near the top and subtitle near the bottom, on a transparent 1080x1920 layer. */
-private fun textLayer(title: String, caption: String): Bitmap {
+fun textLayer(title: String, caption: String, yellow: Boolean): Bitmap {
     val bitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     fun draw(text: String, size: Float, color: Int, centerY: Float) {
@@ -78,7 +78,7 @@ private fun textLayer(title: String, caption: String): Bitmap {
         layout.draw(canvas)
         canvas.restore()
     }
-    draw(title, 88f, Color.WHITE, 360f)
+    draw(title, 88f, if (yellow) Color.rgb(255, 209, 64) else Color.WHITE, 360f)
     draw(caption, 52f, Color.WHITE, 1540f)
     return bitmap
 }
@@ -101,10 +101,10 @@ fun export(context: Context, project: Project, soundtrack: File?, onDone: (Strin
                     emptyList(),
                     buildList<Effect> {
                         add(Presentation.createForWidthAndHeight(1080, 1920, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-                        add(CameraMove(index, durationMs * 1000))
+                        add(CameraMove(scene, index, durationMs * 1000))
                         if (scene.title.isNotBlank() || scene.text.isNotBlank()) {
                             val overlay: TextureOverlay =
-                                BitmapOverlay.createStaticBitmapOverlay(textLayer(scene.title, scene.text))
+                                BitmapOverlay.createStaticBitmapOverlay(textLayer(scene.title, scene.text, scene.yellow))
                             add(OverlayEffect(ImmutableList.of(overlay)))
                         }
                         add(Fade(durationMs * 1000))

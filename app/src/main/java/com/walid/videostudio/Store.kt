@@ -32,7 +32,8 @@ class Store(private val context: Context) {
                 Project(p.getString("id"), p.getString("name"), List(scenes.length()) { j ->
                     val s = scenes.getJSONObject(j)
                     Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"),
-                        s.optString("title"), s.optString("audio"), s.optLong("audioMs"))
+                        s.optString("title"), s.optString("audio"), s.optLong("audioMs"),
+                        s.optBoolean("yellow"), s.optInt("move", AUTO_MOVE))
                 }, p.optString("music"))
             }
         }.getOrElse {
@@ -52,7 +53,8 @@ class Store(private val context: Context) {
             val scenes = JSONArray()
             p.scenes.forEach {
                 scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds)
-                    .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs))
+                    .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs)
+                    .put("yellow", it.yellow).put("move", it.move))
             }
             array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music))
         }
