@@ -205,4 +205,10 @@ class ModelTest {
         org.junit.Assert.assertNull(freezeAt(scene, 100, "s", "a", "b"))
         org.junit.Assert.assertNull(freezeAt(scene.copy(audio = "x"), 500, "s", "a", "b"))
     }
+
+    @Test fun wavePeaksFollowLoudness() {
+        val step = (SAMPLE_RATE * WAVE_STEP_MS / 1000).toInt() * 2
+        val samples = ShortArray(step * 2 + 10) { n -> if (n < step) 0 else if (n < step * 2) -16384 else 32767 }
+        org.junit.Assert.assertArrayEquals(floatArrayOf(0f, 0.5f, 1f), peaks(samples), 0.001f)
+    }
 }

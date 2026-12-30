@@ -202,4 +202,15 @@ class UiTest {
         org.junit.Assert.assertNull(ExportJob.state.saved)
         assertEquals("التصدير اتلغى", ExportJob.state.message)
     }
+
+    @Test fun drawsSoundWaveOnTimeline() {
+        val store = seed()
+        val wav = java.io.File(context.filesDir, "wave.wav")
+        writeWav(wav, ShortArray(SAMPLE_RATE * 2) { n -> (9000 * kotlin.math.sin(n / 2 * 0.06)).toInt().toShort() })
+        store.save(store.load().map { it.copy(clips = listOf(Clip("w", wav.absolutePath, 0, 1000, 1000))) })
+        openTimeline()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("wave-w", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 }

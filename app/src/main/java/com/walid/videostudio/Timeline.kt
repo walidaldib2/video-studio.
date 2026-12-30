@@ -178,7 +178,8 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     var start = 0L
                     project.scenes.forEach { s ->
                         if (s.audio.isNotEmpty()) Block("voice-${s.id}", width(start), width(s.durationMs), s.text,
-                            Color(0xFF24556B), selected == s.id, { selected = s.id }, pxPerMs = pxPerMs)
+                            Color(0xFF24556B), selected == s.id, { selected = s.id }, pxPerMs = pxPerMs,
+                            behind = { Wave(s.audio, s.audioStartMs, s.durationMs, "wave-${s.id}") })
                         start += s.durationMs
                     }
                 }
@@ -216,13 +217,15 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                             Block("clip-${c.id}", width(c.startMs), width(c.durationMs), "♪", Color(0xFF2D6B45),
                                 selected == c.id, { selected = c.id; timeMs = c.startMs },
                                 onMove = { ms -> edit { it.movedBy(ms) } }, onStart = { ms -> edit { it.trimmedStart(ms) } },
-                                onEnd = { ms -> edit { it.stretched(ms) } }, pxPerMs = pxPerMs)
+                                onEnd = { ms -> edit { it.stretched(ms) } }, pxPerMs = pxPerMs,
+                                behind = { Wave(c.path, c.trimMs, c.durationMs, "wave-${c.id}") })
                         }
                     }
                 }
                 Track("موسيقى الخلفية", width(end)) {
                     if (project.music.isNotEmpty()) Block("music", 0.dp, width(total), "موسيقى الخلفية",
-                        Color(0xFF6B3A2D), false, {}, pxPerMs = pxPerMs)
+                        Color(0xFF6B3A2D), false, {}, pxPerMs = pxPerMs,
+                        behind = { Wave(project.music, 0, total, "wave-music", loop = true) })
                 }
             }
         }
@@ -433,7 +436,7 @@ private fun BoxScope.Block(
     tag: String, x: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp, label: String, color: Color,
     selected: Boolean, onTap: () -> Unit, onMove: ((Long) -> Unit)? = null, onStart: ((Long) -> Unit)? = null,
     onEnd: ((Long) -> Unit)? = null, step: Long = 10, pxPerMs: Float, image: String? = null,
-    onDrop: ((Long) -> Unit)? = null
+    onDrop: ((Long) -> Unit)? = null, behind: @Composable () -> Unit = {}
 ) {
     // A long press picks the item up; it moves with the finger and settles when released.
     var carried by remember { mutableFloatStateOf(0f) }
@@ -459,6 +462,7 @@ private fun BoxScope.Block(
             }
             thumbnail?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
+        behind()
         Text(label, Modifier.align(Alignment.Center).padding(horizontal = 4.dp), fontSize = 11.sp, color = Color.White,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (selected && onStart != null) Box(Modifier.align(Alignment.CenterStart).width(16.dp).fillMaxHeight()
