@@ -426,9 +426,11 @@ class ExportTest {
     @Test fun backupRestoresEverything() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = Store(context)
-        val picture = quarters(context, "bk.jpg", List(4) { Color.RED })
-        val tone = File(context.filesDir, "bk.wav")
-        writeWav(tone, ShortArray(2000) { 100 })
+        // Files enter the app the way a person adds them, so they sit in the app's media folders.
+        val picture = store.importImage(android.net.Uri.fromFile(File(quarters(context, "bk.jpg", List(4) { Color.RED }))))
+        val wav = File(context.filesDir, "bk.wav")
+        writeWav(wav, ShortArray(2000) { 100 })
+        val tone = File(store.importAudio(android.net.Uri.fromFile(wav)).first)
         val project = Project("bk", "نسخة", listOf(Scene("1", picture, "كلام", 2, keys = listOf(Key(0f, 2f)))),
             music = tone.absolutePath, texts = listOf(TextItem("t", "عنوان", 0)),
             clips = listOf(Clip("c", tone.absolutePath, 0, 500, 500)))
