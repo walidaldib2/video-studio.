@@ -44,7 +44,7 @@ class Store(private val context: Context) {
 
     private fun projectFrom(p: JSONObject): Project {
         val scenes = p.getJSONArray("scenes")
-                Project(p.getString("id"), p.getString("name"), List(scenes.length()) { j ->
+        return Project(p.getString("id"), p.getString("name"), List(scenes.length()) { j ->
                     val s = scenes.getJSONObject(j)
                     Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"),
                         s.optString("title"), s.optString("audio"), s.optLong("audioMs"),
