@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.io.File
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -106,18 +107,29 @@ class MainActivity : ComponentActivity() {
                 openId = p.id
             }, onRename = { id, name ->
                 update(projects.map { if (it.id == id) it.copy(name = name) else it })
-            }, onDelete = { id -> update(projects.filterNot { it.id == id }) })
+            }, onDelete = { id -> update(projects.filterNot { it.id == id }) },
+                // The copy shares the media files; they are kept while any project uses them.
+                onCopy = { p -> update(projects + p.copy(id = UUID.randomUUID().toString(), name = "${p.name} (نسخة)")) })
         } else {
             BackHandler { openId = null }
-            Editor(store, open) { change ->
-                update(projects.map { if (it.id == open.id) change(it) else it })
+            val history = remember(open.id) { History() }
+            fun replace(next: Project) = update(projects.map { if (it.id == next.id) next else it })
+            fun current() = projects.first { it.id == open.id }
+            CompositionLocalProvider(LocalUndo provides Undo(history.canUndo, history.canRedo,
+                { history.undo(current())?.let(::replace) }, { history.redo(current())?.let(::replace) })) {
+                Editor(store, open) { change ->
+                    val before = current()
+                    val after = change(before)
+                    history.record(before, after, SystemClock.uptimeMillis())
+                    replace(after)
+                }
             }
         }
     }
 
     @Composable
     private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
-                            onRename: (String, String) -> Unit, onDelete: (String) -> Unit) {
+                            onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit) {
         var name by rememberSaveable { mutableStateOf("") }
         var deleting by remember { mutableStateOf<Project?>(null) }
         var renaming by remember { mutableStateOf<Project?>(null) }
@@ -150,6 +162,7 @@ class MainActivity : ComponentActivity() {
                             Row {
                                 TextButton({ newName = p.name; renaming = p }) { Text("تغيير الاسم") }
                                 TextButton({ deleting = p }) { Text("مسح") }
+                                TextButton({ onCopy(p) }) { Text("نسخ المشروع") }
                             }
                         }
                     }
@@ -423,6 +436,7 @@ class MainActivity : ComponentActivity() {
                 item(key = "header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(project.name, style = MaterialTheme.typography.headlineSmall)
+                    UndoButtons()
                     Text(
                         "${project.scenes.size} مشهد • ${"%.0f".format(project.scenes.sumOf { it.durationMs } / 1000f)} ثانية",
                         style = MaterialTheme.typography.bodySmall

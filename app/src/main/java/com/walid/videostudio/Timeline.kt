@@ -107,6 +107,8 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
             TextButton({ zoom = minOf(136, zoom + 16) }) { Text("+") }
         }
 
+        UndoButtons()
+
         // Time runs left to right even though the app is right to left.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             val density = LocalDensity.current
@@ -134,7 +136,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     var start = 0L
                     project.scenes.forEachIndexed { i, s ->
                         key(s.id) {
-                        Block("scene-${s.id}", width(start), width(s.durationMs), "${i + 1}", Color(0xFF6B5524),
+                        Block("scene-${s.id}", width(start), width(s.durationMs), "${i + 1} • %.1fث".format(s.durationMs / 1000f), Color(0xFF6B5524),
                             selected == s.id, { selected = s.id; timeMs = project.scenes.take(i).sumOf { it.durationMs } },
                             // The end of a scene without a voice can be dragged to whole seconds.
                             onEnd = if (s.audio.isNotEmpty()) null else { ms ->
@@ -233,7 +235,14 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                 Slider(text.x, { v -> edit { it.copy(x = v) } }, valueRange = 0.1f..0.9f)
                 Text("المكان: فوق وتحت")
                 Slider(text.y, { v -> edit { it.copy(y = v) } }, valueRange = 0.05f..0.95f)
-                TextButton({ change { p -> p.copy(texts = p.texts.filterNot { it.id == text.id }) } }) { Text("امسح النص") }
+                Row {
+                    TextButton({
+                        val copy = text.copy(id = UUID.randomUUID().toString(), startMs = text.startMs + text.durationMs)
+                        change { p -> p.copy(texts = p.texts + copy) }
+                        selected = copy.id
+                    }) { Text("نسخة") }
+                    TextButton({ change { p -> p.copy(texts = p.texts.filterNot { it.id == text.id }) } }) { Text("امسح النص") }
+                }
             } else if (clip != null) {
                 fun edit(f: (Clip) -> Clip) =
                     change { p -> p.copy(clips = p.clips.map { if (it.id == clip.id) f(it) else it }) }
@@ -250,6 +259,11 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                         if (halves == null) message = "حط الخط الأحمر جوه الصوت الأول"
                         else change { p -> p.copy(clips = p.clips.flatMap { if (it.id == clip.id) halves.toList() else listOf(it) }) }
                     }) { Text("قص عند الخط الأحمر") }
+                    TextButton({
+                        val copy = clip.copy(id = UUID.randomUUID().toString(), startMs = clip.startMs + clip.durationMs)
+                        change { p -> p.copy(clips = p.clips + copy) }
+                        selected = copy.id
+                    }) { Text("نسخة") }
                     TextButton({ change { p -> p.copy(clips = p.clips.filterNot { it.id == clip.id }) } }) { Text("امسح") }
                 }
             } else if (at >= 0) {

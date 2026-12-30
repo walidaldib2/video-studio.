@@ -147,4 +147,17 @@ class UiTest {
         compose.onNodeWithText("■ إيقاف التسجيل").performScrollTo().performClick()
         compose.waitUntil(10_000) { store.load().single().clips.size == 1 }
     }
+
+    @Test fun undoesAndRedoesOnTimeline() {
+        val store = seed()
+        openTimeline()
+        compose.onNodeWithText("+ نص").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("↶ تراجع").performClick()
+        compose.waitForIdle()
+        assertEquals(0, store.load().single().texts.size)
+        compose.onNodeWithText("↷ إعادة").performClick()
+        compose.waitForIdle()
+        assertEquals(1, store.load().single().texts.size)
+    }
 }

@@ -152,4 +152,21 @@ class ModelTest {
         org.junit.Assert.assertEquals(2, dropIndex(scenes, 0, 90_000))
         org.junit.Assert.assertEquals(0, dropIndex(scenes, 2, -90_000))
     }
+
+    @Test fun undoJoinsQuickChangesAndRedoes() {
+        val history = History()
+        val a = Project("p", "a")
+        val b = a.copy(name = "b")
+        val c = a.copy(name = "c")
+        val d = a.copy(name = "d")
+        history.record(a, b, 1000)
+        history.record(b, c, 1200) // same gesture
+        history.record(c, d, 5000)
+        org.junit.Assert.assertEquals(c, history.undo(d))
+        org.junit.Assert.assertEquals(a, history.undo(c))
+        org.junit.Assert.assertNull(history.undo(a))
+        org.junit.Assert.assertEquals(c, history.redo(a))
+        history.record(c, b, 9000)
+        org.junit.Assert.assertFalse(history.canRedo)
+    }
 }
