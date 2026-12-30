@@ -56,7 +56,7 @@ class Atmosphere(width: Int, height: Int) {
     }
 }
 
-fun endCard(title: String, line: String, width: Int, height: Int): Bitmap {
+fun endCard(title: String, line: String, width: Int, height: Int, face: Typeface = Typeface.DEFAULT_BOLD): Bitmap {
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     canvas.drawColor(Color.rgb(12, 9, 6), PorterDuff.Mode.SRC)
@@ -68,7 +68,7 @@ fun endCard(title: String, line: String, width: Int, height: Int): Bitmap {
     fun layout(text: String, size: Float, color: Int): StaticLayout {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size * unit
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = face
             this.color = color
         }
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, (width - 160 * unit).toInt())

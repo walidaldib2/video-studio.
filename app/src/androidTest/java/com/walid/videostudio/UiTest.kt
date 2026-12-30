@@ -114,4 +114,37 @@ class UiTest {
         compose.onNodeWithText("رجوع").performClick()
         compose.onNodeWithText("+ صور").assertExists()
     }
+
+    private fun openTimeline() {
+        open()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("🎞 الخط الزمني (المونتاج)"))
+        compose.onNodeWithText("🎞 الخط الزمني (المونتاج)").performClick()
+    }
+
+    @Test fun dragsSceneOnTimeline() {
+        val store = seed()
+        openTimeline()
+        compose.onNodeWithTag("scene-a", useUnmergedTree = true).performTouchInput {
+            down(center)
+            advanceEventTime(1000)
+            repeat(10) {
+                moveBy(androidx.compose.ui.geometry.Offset(width / 10f, 0f))
+                advanceEventTime(32)
+            }
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("b", "a"), store.load().single().scenes.map { it.id })
+    }
+
+    @Test fun recordsOnTimeline() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
+        val store = seed()
+        openTimeline()
+        compose.onNodeWithText("● سجل عند الخط").performScrollTo().performClick()
+        Thread.sleep(1500)
+        compose.onNodeWithText("■ إيقاف التسجيل").performScrollTo().performClick()
+        compose.waitUntil(10_000) { store.load().single().clips.size == 1 }
+    }
 }

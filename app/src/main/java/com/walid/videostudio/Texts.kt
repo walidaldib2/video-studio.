@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -43,7 +42,7 @@ class TextLayer(private val project: Project) {
                 Color.rgb(64, 200, 110), Color.rgb(70, 140, 255), Color.BLACK)[item.color.coerceIn(0, 5)]
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = floatArrayOf(44f, 64f, 92f, 132f)[item.size.coerceIn(0, 3)] * unit
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = typefaceFor(item.font, project.fontFile)
             }
             val box = (width - 80 * unit).toInt()
             val layout = StaticLayout.Builder.obtain(item.text, 0, item.text.length, paint, box)

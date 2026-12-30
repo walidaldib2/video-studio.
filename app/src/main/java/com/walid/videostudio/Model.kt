@@ -23,7 +23,9 @@ data class Project(val id: String, val name: String, val scenes: List<Scene> = e
     val textSize: Int = 1, val textPlace: Int = 0, val textBox: Boolean = false,
     /** 1: gold light, dark edges, drifting dust and an animated title. */
     val effects: Int = 0,
-    val texts: List<TextItem> = emptyList(), val clips: List<Clip> = emptyList()
+    val texts: List<TextItem> = emptyList(), val clips: List<Clip> = emptyList(),
+    /** Font of the titles and subtitles; fontFile is a font the person added from the phone. */
+    val font: Int = 0, val fontFile: String = ""
 ) {
     val totalMs: Long get() = scenes.sumOf { it.durationUs } / 1000
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
@@ -259,7 +261,8 @@ fun titleStartMs(scene: Scene): Long = when (scene.titleTime) {
 /** A free text on the timeline. x and y are the centre, as fractions of the picture. */
 data class TextItem(
     val id: String, val text: String, val startMs: Long, val durationMs: Long = 3000,
-    val x: Float = 0.5f, val y: Float = 0.4f, val size: Int = 1, val color: Int = 0, val anim: Int = 1
+    val x: Float = 0.5f, val y: Float = 0.4f, val size: Int = 1, val color: Int = 0, val anim: Int = 1,
+    val font: Int = 0
 )
 
 /** A piece of an audio file on the timeline: it plays durationMs of the file, starting at trimMs. */
@@ -312,4 +315,14 @@ fun sceneAt(scenes: List<Scene>, timeMs: Long): Pair<Int, Long> {
         start += s.durationMs
     }
     return 0 to 0L
+}
+
+const val FILE_FONT = 2
+fun fontNames(project: Project) = listOf("عادي", "نسخ") + if (project.fontFile.isEmpty()) emptyList() else listOf("خط من ملفك")
+
+/** Where a scene dragged along the timeline lands: its middle, moved by shiftMs, picks the new place. */
+fun dropIndex(scenes: List<Scene>, from: Int, shiftMs: Long): Int {
+    if (from !in scenes.indices) return from
+    val middle = scenes.take(from).sumOf { it.durationMs } + scenes[from].durationMs / 2 + shiftMs
+    return sceneAt(scenes, maxOf(0, middle)).first
 }

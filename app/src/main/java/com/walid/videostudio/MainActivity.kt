@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.media.MediaRecorder
 import android.net.Uri
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -169,9 +168,6 @@ class MainActivity : ComponentActivity() {
         var message by remember { mutableStateOf("") }
         var exported by remember { mutableStateOf<Uri?>(null) }
         var settings by rememberSaveable { mutableStateOf(false) }
-        var recordingFor by remember { mutableStateOf("") }
-        var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
-        var recordingFile by remember { mutableStateOf<File?>(null) }
         var replacing by rememberSaveable { mutableStateOf("") }
         var deletingScene by remember { mutableStateOf<String?>(null) }
         deletingScene?.let { id ->
@@ -235,7 +231,7 @@ class MainActivity : ComponentActivity() {
                     ending = false
                     scope.launch {
                         val image = withContext(Dispatchers.IO) {
-                            store.newEndCard(endTitle.trim(), endLine.trim(), project.width, project.height)
+                            store.newEndCard(endTitle.trim(), endLine.trim(), project)
                         }
                         change { p ->
                             p.copy(scenes = p.scenes + Scene(UUID.randomUUID().toString(), image,
@@ -247,6 +243,16 @@ class MainActivity : ComponentActivity() {
             },
             dismissButton = { TextButton({ ending = false }) { Text("إلغاء") } }
         )
+        val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) scope.launch {
+                runCatching { withContext(Dispatchers.IO) { store.importFont(uri) } }
+                    .onSuccess { path ->
+                        change { it.copy(font = FILE_FONT, fontFile = path) }
+                        message = "الخط اتضاف"
+                    }
+                    .onFailure { message = "الملف ده مش خط" }
+            }
+        }
         if (settings) AlertDialog(
             onDismissRequest = { settings = false },
             title = { Text("إعدادات الفيديو") },
@@ -268,6 +274,10 @@ class MainActivity : ComponentActivity() {
                     Choices(listOf("جملة كاملة", "كلمة كلمة"), if (project.wordByWord) 1 else 0) { n ->
                         change { it.copy(wordByWord = n == 1) }
                     }
+                    Text("خط العنوان والترجمة")
+                    Choices(fontNames(project), project.font) { n -> change { it.copy(font = n) } }
+                    TextButton({ pickFont.launch("*/*") }) { Text("هات خط من الموبايل (ملف ttf)") }
+                    if (message.isNotEmpty()) Text(message)
                     Text("حجم الترجمة")
                     Choices(TEXT_SIZE_NAMES, project.textSize) { n -> change { it.copy(textSize = n) } }
                     Text("مكان الترجمة")
@@ -308,74 +318,12 @@ class MainActivity : ComponentActivity() {
             dismissButton = { TextButton({ scripting = false }) { Text("إلغاء") } }
         )
 
-        fun stopRecording() {
-            val active = recorder ?: return
-            val file = recordingFile ?: return
-            val id = recordingFor
-            recorder = null
-            recordingFor = ""
-            val ms = runCatching {
-                active.stop()
-                val meta = MediaMetadataRetriever()
-                try {
-                    meta.setDataSource(file.absolutePath)
-                    meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
-                } finally {
-                    meta.release()
-                }
-            }.getOrDefault(0L)
-            active.release()
-            if (ms < 300) {
-                file.delete()
-                message = "التسجيل قصير جداً"
-            } else change { p ->
-                p.copy(scenes = p.scenes.map { if (it.id == id) it.copy(audio = file.absolutePath, audioMs = ms, audioStartMs = 0) else it })
+        val voice = rememberVoiceRecorder(store, { message = it }) { id, path, ms ->
+            change { p ->
+                p.copy(scenes = p.scenes.map { if (it.id == id) it.copy(audio = path, audioMs = ms, audioStartMs = 0) else it })
             }
         }
-        fun startRecording(id: String) {
-            val file = store.newRecording()
-            val next = MediaRecorder()
-            runCatching {
-                next.setAudioSource(MediaRecorder.AudioSource.MIC)
-                next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                next.setAudioSamplingRate(SAMPLE_RATE)
-                next.setAudioEncodingBitRate(128_000)
-                next.setOutputFile(file.absolutePath)
-                next.prepare()
-                next.start()
-            }.onSuccess {
-                recorder = next
-                recordingFile = file
-                recordingFor = id
-                message = ""
-            }.onFailure {
-                next.release()
-                message = "تعذر بدء التسجيل"
-            }
-        }
-        var askingFor by rememberSaveable { mutableStateOf("") }
-        val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startRecording(askingFor) else message = "محتاج إذن المايك علشان تسجل"
-        }
-        fun record(id: String) {
-            if (recordingFor == id) stopRecording()
-            else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                stopRecording()
-                startRecording(id)
-            } else {
-                askingFor = id
-                askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-            }
-        }
-        // Keep what was recorded if the editor closes or the app goes to the background.
-        val stopNow by rememberUpdatedState(::stopRecording)
-        val owner = LocalLifecycleOwner.current
-        DisposableEffect(owner) {
-            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stopNow() }
-            owner.lifecycle.addObserver(observer)
-            onDispose { owner.lifecycle.removeObserver(observer); stopNow() }
-        }
+        val recordingFor = voice.recordingFor
 
         // Block leaving the editor while a long operation runs.
         BackHandler(enabled = busy) {}
@@ -554,7 +502,7 @@ class MainActivity : ComponentActivity() {
                                 onImage = { replacing = scene.id; replaceImage.launch(imagesOnly) },
                                 onAudio = { audioFor = scene.id; pickAudio.launch("audio/*") },
                                 recording = recordingFor == scene.id,
-                                onRecord = { record(scene.id) },
+                                onRecord = { voice.toggle(scene.id) },
                                 onDelete = { deletingScene = scene.id }
                             )
                         }

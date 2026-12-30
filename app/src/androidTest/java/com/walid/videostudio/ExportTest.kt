@@ -313,4 +313,13 @@ class ExportTest {
         }
         meta.release()
     }
+
+    /** Choosing Naskh must really change how the Arabic is drawn. */
+    @Test fun naskhLooksDifferent() {
+        val scene = Scene("a", "", "ترجمة عربي للتجربة", 2)
+        val project = Project("p", "n", listOf(scene))
+        val plain = Captions(scene, project).at(1f)
+        val naskh = Captions(scene, project.copy(font = 1)).at(1f)
+        assertTrue("same drawing", !plain.sameAs(naskh))
+    }
 }

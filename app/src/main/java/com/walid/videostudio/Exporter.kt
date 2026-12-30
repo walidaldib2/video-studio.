@@ -14,7 +14,6 @@ import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
 import androidx.media3.effect.OverlaySettings
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -249,7 +248,7 @@ private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boo
         if (text.isBlank()) return
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size * unit
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = typefaceFor(project.font, project.fontFile)
         }
         fun build(content: CharSequence) =
             StaticLayout.Builder.obtain(content, 0, content.length, paint, (width - 140 * unit).toInt())

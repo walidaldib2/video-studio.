@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +28,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,14 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
         return
     }
     BackHandler(onBack = onClose)
+    val voice = rememberVoiceRecorder(store, { message = it }) { at, path, ms ->
+        val id = UUID.randomUUID().toString()
+        change { p ->
+            val start = at.toLong().coerceIn(0, maxOf(0, p.totalMs - MIN_ITEM_MS))
+            p.copy(clips = p.clips + Clip(id, path, start, minOf(ms, maxOf(MIN_ITEM_MS, p.totalMs - start)), ms))
+        }
+        selected = id
+    }
 
     val pickSound = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -79,14 +89,14 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
             .aspectRatio(project.width.toFloat() / project.height, matchHeightConstraintsFirst = project.aspect == 0)) {
             var shot by remember { mutableStateOf<Shot?>(null) }
             val look = listOf(scene?.copy(keys = emptyList()), project.scenes.getOrNull(index - 1), project.aspect, project.hd, project.filter,
-                project.wordByWord, project.textSize, project.textPlace, project.textBox, project.effects)
+                project.wordByWord, project.textSize, project.textPlace, project.textBox, project.effects, project.font, project.fontFile)
             LaunchedEffect(look) {
                 if (scene != null) shot = runCatching { withContext(Dispatchers.IO) { loadShot(project, index) } }.getOrNull()
             }
             val atmosphere = remember(project.effects, project.aspect, project.hd) {
                 if (project.effects == 1) Atmosphere(project.width, project.height) else null
             }
-            val texts = remember(project.texts, project.aspect, project.hd) { TextLayer(project) }
+            val texts = remember(project.texts, project.aspect, project.hd, project.fontFile) { TextLayer(project) }
             shot?.let { Stage(project, it, index, local, time, atmosphere, texts) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -123,6 +133,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                 Track("صور", width(end)) {
                     var start = 0L
                     project.scenes.forEachIndexed { i, s ->
+                        key(s.id) {
                         Block("scene-${s.id}", width(start), width(s.durationMs), "${i + 1}", Color(0xFF6B5524),
                             selected == s.id, { selected = s.id; timeMs = project.scenes.take(i).sumOf { it.durationMs } },
                             // The end of a scene without a voice can be dragged to whole seconds.
@@ -132,7 +143,14 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                                         if (it.id == s.id) it.copy(seconds = (it.seconds + (ms / 1000).toInt()).coerceIn(1, 60)) else it
                                     })
                                 }
-                            }, step = 1000, pxPerMs = pxPerMs, image = s.image)
+                            }, step = 1000, pxPerMs = pxPerMs, image = s.image,
+                            onDrop = { shift ->
+                                change { p ->
+                                    val from = p.scenes.indexOfFirst { it.id == s.id }
+                                    p.copy(scenes = p.scenes.moved(from, dropIndex(p.scenes, from, shift)))
+                                }
+                            })
+                        }
                         start += s.durationMs
                     }
                 }
@@ -189,6 +207,10 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     selected = id
                 }) { Text("+ نص") }
                 OutlinedButton({ pickSound.launch("audio/*") }) { Text("+ صوت أو مؤثر") }
+                // The recording is placed where the red line was when it started.
+                OutlinedButton({ voice.toggle(voice.recordingFor.ifEmpty { time.toString() }) }) {
+                    Text(if (voice.recordingFor.isEmpty()) "● سجل عند الخط" else "■ إيقاف التسجيل")
+                }
             }
             if (message.isNotEmpty()) Text(message)
             val text = project.texts.find { it.id == selected }
@@ -203,6 +225,8 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                 Chips(ITEM_SIZE_NAMES, text.size) { n -> edit { it.copy(size = n) } }
                 Text("اللون")
                 Chips(ITEM_COLOR_NAMES, text.color) { n -> edit { it.copy(color = n) } }
+                Text("الخط")
+                Chips(fontNames(project), text.font) { n -> edit { it.copy(font = n) } }
                 Text("الظهور والاختفاء")
                 Chips(ITEM_ANIM_NAMES, text.anim) { n -> edit { it.copy(anim = n) } }
                 Text("المكان: يمين وشمال")
@@ -290,7 +314,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                 Text("الانتقال")
                 Chips(TRANSITION_NAMES, s.transition) { n -> edit { it.copy(transition = n) } }
             } else {
-                Text("دوس على أي حاجة في الخط الزمني عشان تعدلها. اسحبها عشان تحركها، واسحب طرفها الأبيض عشان تطولها أو تقصرها.")
+                Text("دوس على أي حاجة في الخط الزمني عشان تعدلها. اسحبها عشان تحركها. المشهد: دوس مطوّل وبعدين اسحبه، واسحب طرفها الأبيض عشان تطولها أو تقصرها.")
             }
         }
     }
@@ -319,11 +343,23 @@ private fun Track(name: String, width: androidx.compose.ui.unit.Dp, content: @Co
 private fun BoxScope.Block(
     tag: String, x: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp, label: String, color: Color,
     selected: Boolean, onTap: () -> Unit, onMove: ((Long) -> Unit)? = null, onStart: ((Long) -> Unit)? = null,
-    onEnd: ((Long) -> Unit)? = null, step: Long = 10, pxPerMs: Float, image: String? = null
+    onEnd: ((Long) -> Unit)? = null, step: Long = 10, pxPerMs: Float, image: String? = null,
+    onDrop: ((Long) -> Unit)? = null
 ) {
-    Box(Modifier.offset(x = x).width(width).fillMaxHeight().padding(horizontal = 1.dp).background(color)
+    // A long press picks the item up; it moves with the finger and settles when released.
+    var carried by remember { mutableFloatStateOf(0f) }
+    val drop by rememberUpdatedState(onDrop)
+    val shift = with(LocalDensity.current) { carried.toDp() }
+    Box(Modifier.offset(x = x + shift).zIndex(if (carried != 0f) 1f else 0f).width(width).fillMaxHeight()
+        .padding(horizontal = 1.dp).background(color)
         .border(if (selected) 2.dp else 0.dp, if (selected) Color.White else Color.Transparent)
         .testTag(tag).clickable(onClick = onTap)
+        .then(if (onDrop == null) Modifier else Modifier.pointerInput(pxPerMs) {
+            detectDragGesturesAfterLongPress(
+                onDragEnd = { drop?.invoke((carried / pxPerMs).toLong()); carried = 0f },
+                onDragCancel = { carried = 0f }
+            ) { pointer, amount -> pointer.consume(); carried += amount.x }
+        })
         .then(if (selected && onMove != null) Modifier.dragTime(pxPerMs, step, onMove) else Modifier)
         .clipToBounds()) {
         if (image != null) {

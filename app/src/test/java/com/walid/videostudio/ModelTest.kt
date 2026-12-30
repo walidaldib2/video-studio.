@@ -144,4 +144,12 @@ class ModelTest {
         org.junit.Assert.assertEquals(first.keys.last().zoom, second.keys.first().zoom, 0.001f)
         org.junit.Assert.assertEquals(2f, second.keys.last().zoom, 0.001f)
     }
+
+    @Test fun draggedSceneLandsWhereItsMiddleIs() {
+        val scenes = listOf("a", "b", "c").map { Scene(it, "", seconds = 2) }
+        org.junit.Assert.assertEquals(0, dropIndex(scenes, 0, 500))
+        org.junit.Assert.assertEquals(1, dropIndex(scenes, 0, 1500))
+        org.junit.Assert.assertEquals(2, dropIndex(scenes, 0, 90_000))
+        org.junit.Assert.assertEquals(0, dropIndex(scenes, 2, -90_000))
+    }
 }
