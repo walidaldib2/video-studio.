@@ -49,6 +49,8 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
     var selected by rememberSaveable { mutableStateOf("") }
     var zoom by rememberSaveable { mutableIntStateOf(56) }
     var message by remember { mutableStateOf("") }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var chosen by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val scope = rememberCoroutineScope()
     val total = project.totalMs
     val time = timeMs.coerceIn(0, maxOf(0, total - 1))
@@ -150,12 +152,18 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     project.scenes.forEachIndexed { i, s ->
                         key(s.id) {
                         Block("scene-${s.id}", width(start), width(s.durationMs), "${i + 1} • %.1fث".format(s.durationMs / 1000f), Color(0xFF6B5524),
-                            selected == s.id, { selected = s.id; timeMs = project.scenes.take(i).sumOf { it.durationMs } },
+                            if (choosing) s.id in chosen else selected == s.id, {
+                                if (choosing) chosen = if (s.id in chosen) chosen - s.id else chosen + s.id
+                                else {
+                                    selected = s.id
+                                    timeMs = project.scenes.take(i).sumOf { it.durationMs }
+                                }
+                            },
                             // The end of a scene without a voice can be dragged to whole seconds.
-                            onStart = if (s.video.isEmpty()) null else { ms ->
+                            onStart = if (s.video.isEmpty() || choosing) null else { ms ->
                                 change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoTrimmedStart(ms * it.speed / 100) else it }) }
                             },
-                            onEnd = if (s.video.isNotEmpty()) { ms ->
+                            onEnd = if (choosing) null else if (s.video.isNotEmpty()) { ms ->
                                 change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoStretched(ms * it.speed / 100) else it }) }
                             } else if (s.audio.isNotEmpty()) null else { ms ->
                                 change { p ->
@@ -164,7 +172,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                                     })
                                 }
                             }, step = if (s.video.isEmpty()) 1000 else 100, pxPerMs = pxPerMs, image = s.image,
-                            onDrop = { shift ->
+                            onDrop = if (choosing) null else { shift ->
                                 change { p ->
                                     val from = p.scenes.indexOfFirst { it.id == s.id }
                                     p.copy(scenes = p.scenes.moved(from, dropIndex(p.scenes, from, shift)))
@@ -241,6 +249,10 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                 }) { Text("+ نص") }
                 OutlinedButton({ pickSound.launch("audio/*") }) { Text("+ صوت أو مؤثر") }
                 OutlinedButton({ pickSticker.launch("image/*") }) { Text("+ صورة أو لوجو فوق") }
+                FilterChip(choosing, {
+                    choosing = !choosing
+                    chosen = emptyList()
+                }, { Text("☑ تحديد كذا مشهد") })
                 // The recording is placed where the red line was when it started.
                 OutlinedButton({ voice.toggle(voice.recordingFor.ifEmpty { time.toString() }) }) {
                     Text(if (voice.recordingFor.isEmpty()) "● سجل عند الخط" else "■ إيقاف التسجيل")
@@ -251,7 +263,34 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
             val text = project.texts.find { it.id == selected }
             val clip = project.clips.find { it.id == selected }
             val at = project.scenes.indexOfFirst { it.id == selected }
-            if (over != null) {
+            if (choosing) {
+                val ids = chosen.toSet()
+                val picked = project.scenes.filter { it.id in ids }
+                fun all(f: (Scene) -> Scene) = change { p -> p.copy(scenes = p.scenes.changed(ids, f)) }
+                Text("دوس على المشاهد اللي عايزها. اخترت ${picked.size}")
+                Row {
+                    TextButton({ chosen = project.scenes.map { it.id } }) { Text("الكل") }
+                    TextButton({ change { p -> p.copy(scenes = p.scenes.duplicated(ids) { UUID.randomUUID().toString() }) } },
+                        enabled = picked.isNotEmpty()) { Text("انسخهم") }
+                    TextButton({
+                        change { p -> p.copy(scenes = p.scenes.without(ids)) }
+                        chosen = emptyList()
+                    }, enabled = picked.isNotEmpty() && picked.size < project.scenes.size) { Text("امسحهم") }
+                }
+                if (picked.isNotEmpty()) {
+                    // A chip is marked only when all chosen scenes share it.
+                    fun shared(value: (Scene) -> Int) = picked.map(value).distinct().singleOrNull() ?: -1
+                    Text("الانتقال")
+                    Chips(TRANSITION_NAMES, shared { it.transition }) { n -> all { it.copy(transition = n) } }
+                    Text("الحركة")
+                    Chips(listOf("تلقائي") + MOVE_NAMES.drop(1), shared { if (it.keys.isEmpty()) it.move + 1 else -1 }) { n ->
+                        all { it.copy(move = n - 1, keys = emptyList()) }
+                    }
+                    if (picked.size > 1) OutlinedButton({ all { it.withColoursOf(picked.first()) } }) {
+                        Text("ألوان أول مشهد مختار للباقي")
+                    }
+                }
+            } else if (over != null) {
                 fun edit(f: (Overlay) -> Overlay) =
                     change { p -> p.copy(overlays = p.overlays.map { if (it.id == over.id) f(it) else it }) }
                 Text("الحجم")

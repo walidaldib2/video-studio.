@@ -211,4 +211,14 @@ class ModelTest {
         val samples = ShortArray(step * 2 + 10) { n -> if (n < step) 0 else if (n < step * 2) -16384 else 32767 }
         org.junit.Assert.assertArrayEquals(floatArrayOf(0f, 0.5f, 1f), peaks(samples), 0.001f)
     }
+
+    @Test fun changesSeveralScenesAtOnce() {
+        val scenes = listOf("a", "b", "c").map { Scene(it, "") }
+        val ids = setOf("a", "c")
+        org.junit.Assert.assertEquals(listOf(WIPE, DISSOLVE, WIPE), scenes.changed(ids) { it.copy(transition = WIPE) }.map { it.transition })
+        var n = 0
+        org.junit.Assert.assertEquals(listOf("a", "x1", "b", "c", "x2"), scenes.duplicated(ids) { "x${++n}" }.map { it.id })
+        org.junit.Assert.assertEquals(listOf("b"), scenes.without(ids).map { it.id })
+        org.junit.Assert.assertEquals(3, scenes.without(setOf("a", "b", "c")).size)
+    }
 }

@@ -213,4 +213,14 @@ class UiTest {
             compose.onAllNodesWithTag("wave-w", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
     }
+
+    @Test fun changesAllScenesTogether() {
+        val store = seed()
+        openTimeline()
+        compose.onNodeWithText("☑ تحديد كذا مشهد").performScrollTo().performClick()
+        compose.onNodeWithText("الكل").performScrollTo().performClick()
+        compose.onNodeWithText("دايرة").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(CIRCLE, CIRCLE), store.load().single().scenes.map { it.transition })
+    }
 }

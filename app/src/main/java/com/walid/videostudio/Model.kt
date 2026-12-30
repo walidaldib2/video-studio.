@@ -408,3 +408,17 @@ fun freezeAt(scene: Scene, localMs: Long, still: String, stillId: String, restId
         transition = CUT, sfx = 0, title = "", text = "", keys = keysBetween(scene.keys, cut, 1f))
     return listOf(first, frozen, rest)
 }
+
+/** Changes every chosen scene. */
+fun List<Scene>.changed(ids: Set<String>, change: (Scene) -> Scene) = map { if (it.id in ids) change(it) else it }
+
+/** A copy of each chosen scene right after it. */
+fun List<Scene>.duplicated(ids: Set<String>, newId: () -> String) =
+    flatMap { if (it.id in ids) listOf(it, it.copy(id = newId())) else listOf(it) }
+
+/** Removes the chosen scenes, unless that would leave nothing. */
+fun List<Scene>.without(ids: Set<String>) = filterNot { it.id in ids }.ifEmpty { this }
+
+/** The colours of one scene, given to another. */
+fun Scene.withColoursOf(other: Scene) =
+    copy(brightness = other.brightness, contrast = other.contrast, saturation = other.saturation)
