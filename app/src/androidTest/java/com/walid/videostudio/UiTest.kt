@@ -50,8 +50,8 @@ class UiTest {
         compose.onNodeWithText("تقسيم").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(3, store.load().single().scenes.size)
-        list.performScrollToNode(hasText("▶ معاينة"))
-        compose.onNodeWithText("▶ معاينة").performClick()
+        list.performScrollToNode(hasText("معاينة"))
+        compose.onNodeWithText("معاينة").performClick()
         compose.onNodeWithText("إغلاق المعاينة").performClick()
         compose.onNodeWithText("تصدير الفيديو", substring = true).assertIsDisplayed()
     }
@@ -77,8 +77,8 @@ class UiTest {
     @Test fun appliesTemplate() {
         val store = seed()
         open()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("✨ قوالب جاهزة"))
-        compose.onNodeWithText("✨ قوالب جاهزة").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("قوالب"))
+        compose.onNodeWithText("قوالب").performClick()
         compose.onNodeWithText("وثائقي").performScrollTo().performClick()
         compose.onNodeWithText("أيوه").performClick()
         compose.waitForIdle()
@@ -90,8 +90,8 @@ class UiTest {
     @Test fun addsEndCard() {
         val store = seed()
         open()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("🎬 كارت الختام"))
-        compose.onNodeWithText("🎬 كارت الختام").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("الختام"))
+        compose.onNodeWithText("الختام").performClick()
         compose.onNodeWithText("اسم صفحتك").performTextInput("صفحتي")
         compose.onNodeWithText("ضيف").performClick()
         compose.waitUntil(10_000) { store.load().single().scenes.size == 3 }
@@ -100,8 +100,8 @@ class UiTest {
     @Test fun addsAndStretchesTextOnTimeline() {
         val store = seed()
         open()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("🎞 الخط الزمني (المونتاج)"))
-        compose.onNodeWithText("🎞 الخط الزمني (المونتاج)").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("الخط الزمني"))
+        compose.onNodeWithText("الخط الزمني").performClick()
         compose.onNodeWithText("+ نص").performScrollTo().performClick()
         compose.waitForIdle()
         val before = store.load().single().texts.single()
@@ -117,8 +117,8 @@ class UiTest {
 
     private fun openTimeline() {
         open()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("🎞 الخط الزمني (المونتاج)"))
-        compose.onNodeWithText("🎞 الخط الزمني (المونتاج)").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("الخط الزمني"))
+        compose.onNodeWithText("الخط الزمني").performClick()
     }
 
     @Test fun dragsSceneOnTimeline() {
@@ -159,5 +159,14 @@ class UiTest {
         compose.onNodeWithText("↷ إعادة").performClick()
         compose.waitForIdle()
         assertEquals(1, store.load().single().texts.size)
+    }
+
+    @Test fun copiesProjectFromMenu() {
+        val store = seed()
+        ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithTag("menu-ui").performClick()
+        compose.onNodeWithText("نسخ المشروع").performClick()
+        compose.waitForIdle()
+        assertEquals(2, store.load().size)
     }
 }
