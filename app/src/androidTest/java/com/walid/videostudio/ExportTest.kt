@@ -322,4 +322,72 @@ class ExportTest {
         val naskh = Captions(scene, project.copy(font = 1)).at(1f)
         assertTrue("same drawing", !plain.sameAs(naskh))
     }
+
+    /** A real video file, trimmed, after a picture scene: right part, right colours, right sound, saved and reloaded. */
+    @Test fun importsTrimsAndExportsVideo() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun picture(name: String, color: Int): String {
+            val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            val file = File(context.filesDir, name)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            return file.absolutePath
+        }
+        // First make the input video: two seconds red, then two seconds blue, with a tone.
+        val tone = File(context.filesDir, "v.wav")
+        writeWav(tone, ShortArray(SAMPLE_RATE * 2 * 4) { n -> (9000 * kotlin.math.sin(n / 2 * 0.06)).toInt().toShort() })
+        val source = Project("in", "ci-source", listOf(
+            Scene("1", picture("r.jpg", Color.RED), "", 2, move = 4, transition = CUT),
+            Scene("2", picture("b.jpg", Color.BLUE), "", 2, move = 4, transition = CUT)),
+            hd = false, clips = listOf(Clip("c", tone.absolutePath, 0, 4000, 4000)))
+        exportWithSound(context, source)
+        val input = File(context.filesDir, "input.mp4")
+        File(context.cacheDir, "export.mp4").copyTo(input, overwrite = true)
+
+        val store = Store(context)
+        val imported = store.importVideo(android.net.Uri.fromFile(input))
+        assertTrue("source ${imported.videoSourceMs}", imported.videoSourceMs in 3700..4300)
+        val clip = imported.copy(videoStartMs = 2200, videoMs = 1500, transition = CUT)
+        val project = Project("out", "ci-video", listOf(
+            Scene("g", picture("g.jpg", Color.GREEN), "", 1, move = 4), clip), hd = false)
+        store.save(listOf(project))
+        val loaded = store.load().single()
+        assertTrue("saved", loaded == project)
+
+        val meta = exportWithSound(context, loaded)
+        val duration = meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("duration $duration", duration in 2300..2700)
+        fun pixel(ms: Long) = meta.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!!.getPixel(300, 600)
+        val first = pixel(500)
+        val later = pixel(1600)
+        assertTrue("picture ${Integer.toHexString(first)}", Color.green(first) > 180 && Color.blue(first) < 90)
+        assertTrue("clip ${Integer.toHexString(later)}", Color.blue(later) > 180 && Color.red(later) < 90)
+        meta.release()
+        val sound = decode(File(context.cacheDir, "export.mp4").absolutePath, SAMPLE_RATE * 2 * 4)
+        fun peak(fromMs: Int, toMs: Int) =
+            (fromMs * SAMPLE_RATE / 500 until minOf(sound.size, toMs * SAMPLE_RATE / 500)).maxOf { kotlin.math.abs(sound[it].toInt()) }
+        assertTrue("silent picture ${peak(200, 800)}", peak(200, 800) < 500)
+        assertTrue("clip sound ${peak(1300, 2200)}", peak(1300, 2200) > 4000)
+        assertNull(buildSoundtrack(context, loaded.copy(scenes = loaded.scenes.map { it.copy(videoVolume = 0) })))
+
+        // A filter on a clip must look like the preview's filter.
+        val grey = loaded.copy(scenes = listOf(clip), filter = 3)
+        val filtered = exportWithSound(context, grey)
+        val got = filtered.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST)!!.getPixel(300, 600)
+        val expected = VideoFrames(clip.video).use { frameBitmap(it.at(clip.videoStartMs + 500), grey).getPixel(300, 600) }
+        assertTrue("filter ${Integer.toHexString(got)} ${Integer.toHexString(expected)}",
+            kotlin.math.abs(Color.red(got) - Color.red(expected)) < 25 && kotlin.math.abs(Color.blue(got) - Color.blue(expected)) < 25)
+        filtered.release()
+    }
+
+    private fun exportWithSound(context: android.content.Context, project: Project): MediaMetadataRetriever {
+        val latch = CountDownLatch(1)
+        var error: String? = null
+        val soundtrack = buildSoundtrack(context, project)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            export(context, project, prepareImages(context, project), soundtrack) { message, _ -> error = message; latch.countDown() }
+        }
+        assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
+        assertNull(error)
+        return MediaMetadataRetriever().apply { setDataSource(File(context.cacheDir, "export.mp4").absolutePath) }
+    }
 }

@@ -23,7 +23,10 @@ import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class Shot(val image: Bitmap, val captions: Captions, val leaving: Bitmap?)
+class Shot(val image: Bitmap, val captions: Captions, val leaving: Bitmap?) {
+    /** The current frame of a video scene. */
+    var live by mutableStateOf<Bitmap?>(null)
+}
 
 /** Everything needed to draw one scene. Heavy: call off the main thread. */
 @UnstableApi
@@ -90,6 +93,9 @@ fun Preview(project: Project, startMs: Long = 0, onClose: () -> Unit) {
         ) {
             val atmosphere = remember(project) { if (project.effects == 1) Atmosphere(project.width, project.height) else null }
             val texts = remember(project) { TextLayer(project) }
+            shot?.let { current ->
+                project.scenes.getOrNull(index)?.let { LiveVideo(it, project, current) { timeMs - starts[index] } }
+            }
             shot?.let { Stage(project, it, index, (timeMs - starts[index]), timeMs, atmosphere, texts) }
         }
         if (error.isNotEmpty()) Text(error, color = Color.White)
@@ -116,7 +122,7 @@ fun Stage(project: Project, shot: Shot, index: Int, localMs: Long, timeMs: Long,
                 rotate(frame.rot, center)
                 scale(frame.scale, frame.scale, center)
             }) {
-                drawImage(shot.image.asImageBitmap(), dstSize = full)
+                drawImage((shot.live ?: shot.image).asImageBitmap(), dstSize = full)
             }
             drawImage(shot.captions.at(local.toFloat() / scene.durationMs).asImageBitmap(), dstSize = full)
             val p = ease(local * 1000f / TRANSITION_US)

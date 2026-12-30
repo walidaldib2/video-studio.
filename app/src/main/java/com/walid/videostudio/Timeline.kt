@@ -88,7 +88,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
         Box(Modifier.weight(1f).fillMaxWidth().wrapContentSize()
             .aspectRatio(project.width.toFloat() / project.height, matchHeightConstraintsFirst = project.aspect == 0)) {
             var shot by remember { mutableStateOf<Shot?>(null) }
-            val look = listOf(scene?.copy(keys = emptyList()), project.scenes.getOrNull(index - 1), project.aspect, project.hd, project.filter,
+            val look = listOf(scene?.copy(keys = emptyList(), videoStartMs = 0, videoMs = 0), project.scenes.getOrNull(index - 1), project.aspect, project.hd, project.filter,
                 project.wordByWord, project.textSize, project.textPlace, project.textBox, project.effects, project.font, project.fontFile)
             LaunchedEffect(look) {
                 if (scene != null) shot = runCatching { withContext(Dispatchers.IO) { loadShot(project, index) } }.getOrNull()
@@ -97,6 +97,8 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                 if (project.effects == 1) Atmosphere(project.width, project.height) else null
             }
             val texts = remember(project.texts, project.aspect, project.hd, project.fontFile) { TextLayer(project) }
+            val latestLocal by rememberUpdatedState(local)
+            shot?.let { current -> if (scene != null) LiveVideo(scene, project, current) { latestLocal } }
             shot?.let { Stage(project, it, index, local, time, atmosphere, texts) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -139,13 +141,18 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                         Block("scene-${s.id}", width(start), width(s.durationMs), "${i + 1} • %.1fث".format(s.durationMs / 1000f), Color(0xFF6B5524),
                             selected == s.id, { selected = s.id; timeMs = project.scenes.take(i).sumOf { it.durationMs } },
                             // The end of a scene without a voice can be dragged to whole seconds.
-                            onEnd = if (s.audio.isNotEmpty()) null else { ms ->
+                            onStart = if (s.video.isEmpty()) null else { ms ->
+                                change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoTrimmedStart(ms) else it }) }
+                            },
+                            onEnd = if (s.video.isNotEmpty()) { ms ->
+                                change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoStretched(ms) else it }) }
+                            } else if (s.audio.isNotEmpty()) null else { ms ->
                                 change { p ->
                                     p.copy(scenes = p.scenes.map {
                                         if (it.id == s.id) it.copy(seconds = (it.seconds + (ms / 1000).toInt()).coerceIn(1, 60)) else it
                                     })
                                 }
-                            }, step = 1000, pxPerMs = pxPerMs, image = s.image,
+                            }, step = if (s.video.isEmpty()) 1000 else 100, pxPerMs = pxPerMs, image = s.image,
                             onDrop = { shift ->
                                 change { p ->
                                     val from = p.scenes.indexOfFirst { it.id == s.id }
@@ -289,6 +296,12 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     }) { Text("نسخة") }
                     TextButton({ change { p -> p.copy(scenes = p.scenes.filterNot { it.id == s.id }) } },
                         enabled = project.scenes.size > 1) { Text("امسح") }
+                }
+                if (s.video.isNotEmpty()) {
+                    Text("صوت الفيديو (0 = مكتوم)")
+                    Chips(VIDEO_VOLUMES.map { "$it%" }, VIDEO_VOLUMES.indexOf(s.videoVolume)) { n ->
+                        edit { it.copy(videoVolume = VIDEO_VOLUMES[n]) }
+                    }
                 }
                 Text("الحركة")
                 Chips(listOf("تلقائي") + MOVE_NAMES.drop(1), if (s.keys.isEmpty()) s.move + 1 else -1) { n ->

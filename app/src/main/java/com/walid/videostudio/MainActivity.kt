@@ -359,6 +359,17 @@ class MainActivity : ComponentActivity() {
                 busy = false
             }
         }
+        val addVideos = rememberLauncherForActivityResult(PickMultipleVisualMedia(20)) { uris ->
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch {
+                busy = true
+                message = "بيضيف الفيديو..."
+                val scenes = withContext(Dispatchers.IO) { uris.mapNotNull { uri -> runCatching { store.importVideo(uri) }.getOrNull() } }
+                change { it.copy(scenes = it.scenes + scenes) }
+                message = if (scenes.size < uris.size) "تعذر فتح ${uris.size - scenes.size} فيديو" else ""
+                busy = false
+            }
+        }
         val replaceImage = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
             val id = replacing
             if (uri == null) return@rememberLauncherForActivityResult
@@ -441,6 +452,7 @@ class MainActivity : ComponentActivity() {
                         "${project.scenes.size} مشهد • ${"%.0f".format(project.scenes.sumOf { it.durationMs } / 1000f)} ثانية",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    OutlinedButton({ addVideos.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly)) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("+ فيديو من الموبايل") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ addImages.launch(imagesOnly) }, Modifier.weight(1f), enabled = !busy) { Text("+ صور") }
                         OutlinedButton({ scripting = true }, Modifier.weight(1f), enabled = !busy && project.scenes.isNotEmpty()) { Text("سكريبت") }
@@ -616,7 +628,20 @@ class MainActivity : ComponentActivity() {
             TextButton(onAudio, enabled = !busy) { Text(if (scene.audio.isEmpty()) "ملف صوت من الموبايل" else "تغيير الصوت") }
             if (scene.audio.isNotEmpty()) TextButton({ edit { it.copy(audio = "", audioMs = 0, audioStartMs = 0) } }, enabled = !busy) { Text("إزالة الصوت") }
         }
-        if (scene.audio.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (scene.video.isNotEmpty()) {
+            val source = scene.videoSourceMs.toFloat()
+            Text("بداية المقطع: %.1f ث".format(scene.videoStartMs / 1000f))
+            Slider(scene.videoStartMs.toFloat(), { v -> edit { it.videoTrimmedStart(v.toLong() - it.videoStartMs) } },
+                valueRange = 0f..maxOf(1f, source), enabled = !busy)
+            Text("طول المقطع: %.1f ث".format(scene.videoMs / 1000f))
+            Slider(scene.videoMs.toFloat(), { v -> edit { it.videoStretched(v.toLong() - it.videoMs) } },
+                valueRange = 0f..maxOf(1f, source), enabled = !busy)
+            Text("صوت الفيديو (0 = مكتوم)")
+            Choices(VIDEO_VOLUMES.map { "$it%" }, VIDEO_VOLUMES.indexOf(scene.videoVolume)) { n ->
+                edit { it.copy(videoVolume = VIDEO_VOLUMES[n]) }
+            }
+        }
+        if (scene.audio.isEmpty() && scene.video.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("المدة")
             TextButton({ edit { it.copy(seconds = (it.seconds - 1).coerceAtLeast(1)) } }, enabled = !busy) { Text("−") }
             Text("${scene.seconds} ث")
@@ -627,7 +652,7 @@ class MainActivity : ComponentActivity() {
             TextButton(onDown, enabled = !busy && i < last) { Text("لتحت") }
             TextButton(onSplit, enabled = !busy && scene.durationMs >= 2000) { Text("تقسيم") }
             TextButton(onDuplicate, enabled = !busy) { Text("تكرار") }
-            TextButton(onImage, enabled = !busy) { Text("تغيير الصورة") }
+            if (scene.video.isEmpty()) TextButton(onImage, enabled = !busy) { Text("تغيير الصورة") }
             TextButton(onDelete, enabled = !busy) { Text("حذف") }
         }
     }

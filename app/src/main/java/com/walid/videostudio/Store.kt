@@ -17,6 +17,7 @@ class Store(private val context: Context) {
     private val images = File(context.filesDir, "images").apply { mkdirs() }
     private val sounds = File(context.filesDir, "audio").apply { mkdirs() }
     private val fonts = File(context.filesDir, "fonts").apply { mkdirs() }
+    private val videos = File(context.filesDir, "videos").apply { mkdirs() }
 
     // One shared thread: writes stay in order and off the UI thread; reads wait for pending writes.
     private companion object { val io = Executors.newSingleThreadExecutor() }
@@ -43,7 +44,8 @@ class Store(private val context: Context) {
                         s.optJSONArray("keys").objects().map {
                             Key(it.getDouble("at").toFloat(), it.getDouble("zoom").toFloat(), it.getDouble("x").toFloat(),
                                 it.getDouble("y").toFloat(), it.getDouble("rot").toFloat())
-                        })
+                        }, s.optString("video"), s.optLong("videoStartMs"), s.optLong("videoMs"), s.optLong("videoSourceMs"),
+                        s.optInt("videoVolume", 100))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
                     p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"),
@@ -79,6 +81,8 @@ class Store(private val context: Context) {
                     .put("yellow", it.yellow).put("move", it.move).put("transition", it.transition)
                     .put("voiceVolume", it.voiceVolume).put("strength", it.strength)
                     .put("audioStartMs", it.audioStartMs).put("titleTime", it.titleTime).put("sfx", it.sfx)
+                    .put("video", it.video).put("videoStartMs", it.videoStartMs).put("videoMs", it.videoMs)
+                    .put("videoSourceMs", it.videoSourceMs).put("videoVolume", it.videoVolume)
                     .put("keys", JSONArray().apply {
                         it.keys.forEach { k ->
                             put(JSONObject().put("at", k.at.toDouble()).put("zoom", k.zoom.toDouble()).put("x", k.x.toDouble())
@@ -126,12 +130,36 @@ class Store(private val context: Context) {
     /** Removes images no project uses. Skipped if the projects file was ever unreadable. */
     fun deleteUnusedImages(projects: List<Project>) {
         if (!file.baseFile.exists() || File(context.filesDir, "projects.bad.json").exists()) return
-        val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio) } + p.music + p.fontFile + p.clips.map { it.path } }.toSet()
-        listOf(images, sounds, fonts).flatMap { it.listFiles()?.toList() ?: emptyList() }
+        val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio, it.video) } + p.music + p.fontFile + p.clips.map { it.path } }.toSet()
+        listOf(images, sounds, fonts, videos).flatMap { it.listFiles()?.toList() ?: emptyList() }
             .filter { it.absolutePath !in used }.forEach { it.delete() }
     }
 
     fun newRecording(): File = File(sounds, "${UUID.randomUUID()}.m4a")
+
+    /** Copies a picked video into app storage and makes a scene of all of it. */
+    fun importVideo(uri: Uri): Scene {
+        val target = File(videos, UUID.randomUUID().toString())
+        val meta = MediaMetadataRetriever()
+        try {
+            checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                target.outputStream().use { input.copyTo(it) }
+            }
+            meta.setDataSource(target.absolutePath)
+            val ms = checkNotNull(meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong()
+            check(ms >= MIN_VIDEO_MS)
+            val first = checkNotNull(meta.getFrameAtTime(0))
+            val poster = File(images, "${UUID.randomUUID()}.jpg")
+            poster.outputStream().use { first.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            return Scene(UUID.randomUUID().toString(), poster.absolutePath, move = 4,
+                video = target.absolutePath, videoMs = ms, videoSourceMs = ms)
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        } finally {
+            meta.release()
+        }
+    }
 
     /** Copies a picked font file. Fails if the phone cannot read it as a font. */
     fun importFont(uri: Uri): String {

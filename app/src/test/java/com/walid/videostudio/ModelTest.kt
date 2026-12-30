@@ -169,4 +169,15 @@ class ModelTest {
         history.record(c, b, 9000)
         org.junit.Assert.assertFalse(history.canRedo)
     }
+
+    @Test fun videoSceneTrimsAndSplits() {
+        val scene = Scene("v", "p", video = "f", videoStartMs = 1000, videoMs = 4000, videoSourceMs = 8000)
+        org.junit.Assert.assertEquals(4000L, scene.durationMs)
+        org.junit.Assert.assertEquals(7000L, scene.videoStretched(60_000).videoMs)
+        org.junit.Assert.assertEquals(0L, scene.videoTrimmedStart(-9000).videoStartMs)
+        org.junit.Assert.assertEquals(MIN_VIDEO_MS, scene.videoTrimmedStart(9000).videoMs)
+        val (a, b) = splitScene(scene, "w")!!
+        org.junit.Assert.assertEquals(a.videoStartMs + a.videoMs, b.videoStartMs)
+        org.junit.Assert.assertEquals(4000L, a.videoMs + b.videoMs)
+    }
 }

@@ -7,11 +7,15 @@ data class Scene(
     val voiceVolume: Int = 100, val strength: Int = 1,
     val audioStartMs: Long = 0, val titleTime: Int = 0, val sfx: Int = 0,
     /** Hand-made camera points. When present they replace the ready-made movement. */
-    val keys: List<Key> = emptyList()
+    val keys: List<Key> = emptyList(),
+    /** A video clip scene: videoMs of the file from videoStartMs. `image` is its first picture. */
+    val video: String = "", val videoStartMs: Long = 0, val videoMs: Long = 0, val videoSourceMs: Long = 0,
+    /** Level of the clip's own sound; 0 mutes it. */
+    val videoVolume: Int = 100
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {
-        val ms = if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
+        val ms = if (video.isNotEmpty()) videoMs else if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
         return ((ms * FPS + 999) / 1000).toInt()
     }
     val durationUs: Long get() = frames * 1_000_000L / FPS
@@ -215,12 +219,17 @@ fun splitScene(scene: Scene, newId: String): Pair<Scene, Scene>? {
     val half = (words.size + 1) / 2
     var first = scene.copy(text = words.take(half).joinToString(" "))
     var second = scene.copy(id = newId, text = words.drop(half).joinToString(" "), transition = CUT, sfx = 0)
+    // Split on a frame boundary so sound and video continue without a gap.
+    val firstMs = (scene.frames / 2) * 1000L / FPS
     if (scene.audio.isNotEmpty()) {
-        // Split on a frame boundary so the voice continues without a gap.
-        val firstMs = (scene.frames / 2) * 1000L / FPS
-        first = first.copy(audioMs = firstMs)
-        second = second.copy(audioStartMs = scene.audioStartMs + firstMs, audioMs = scene.audioMs - firstMs)
-    } else {
+        first = first.copy(audioMs = minOf(firstMs, scene.audioMs))
+        second = if (scene.audioMs > firstMs) second.copy(audioStartMs = scene.audioStartMs + firstMs, audioMs = scene.audioMs - firstMs)
+        else second.copy(audio = "", audioMs = 0, audioStartMs = 0)
+    }
+    if (scene.video.isNotEmpty()) {
+        first = first.copy(videoMs = firstMs)
+        second = second.copy(videoStartMs = scene.videoStartMs + firstMs, videoMs = scene.videoMs - firstMs)
+    } else if (scene.audio.isEmpty()) {
         first = first.copy(seconds = scene.seconds - scene.seconds / 2)
         second = second.copy(seconds = scene.seconds / 2)
     }
@@ -325,4 +334,17 @@ fun dropIndex(scenes: List<Scene>, from: Int, shiftMs: Long): Int {
     if (from !in scenes.indices) return from
     val middle = scenes.take(from).sumOf { it.durationMs } + scenes[from].durationMs / 2 + shiftMs
     return sceneAt(scenes, maxOf(0, middle)).first
+}
+
+const val MIN_VIDEO_MS = 500L
+val VIDEO_VOLUMES = listOf(0, 25, 50, 75, 100, 150)
+
+/** Drags the end of a video clip; it cannot run past the end of the file. */
+fun Scene.videoStretched(ms: Long): Scene =
+    copy(videoMs = (videoMs + ms).coerceIn(MIN_VIDEO_MS, maxOf(MIN_VIDEO_MS, videoSourceMs - videoStartMs)))
+
+/** Drags the start of a video clip; its end stays at the same moment of the file. */
+fun Scene.videoTrimmedStart(ms: Long): Scene {
+    val d = ms.coerceIn(-videoStartMs, maxOf(0, videoMs - MIN_VIDEO_MS))
+    return copy(videoStartMs = videoStartMs + d, videoMs = videoMs - d)
 }

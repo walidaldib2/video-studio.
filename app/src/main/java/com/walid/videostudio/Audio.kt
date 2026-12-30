@@ -127,9 +127,23 @@ fun writeWav(file: File, samples: ShortArray) {
     }
 }
 
+/** A video scene that is not muted and whose file has a sound track. */
+private fun hasClipSound(scene: Scene): Boolean {
+    if (scene.video.isEmpty() || scene.videoVolume == 0) return false
+    val extractor = MediaExtractor()
+    return try {
+        extractor.setDataSource(scene.video)
+        (0 until extractor.trackCount).any {
+            extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/")
+        }
+    } finally {
+        extractor.release()
+    }
+}
+
 /** Voice clips at their scene's start, music looped underneath. Null when there is no sound. */
 fun buildSoundtrack(context: Context, project: Project): File? {
-    if (project.music.isEmpty() && project.clips.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 }) return null
+    if (project.music.isEmpty() && project.clips.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 || hasClipSound(it) }) return null
     val perFrame = SAMPLE_RATE / FPS // exact, so sound and picture cannot drift apart
     val pairs = project.scenes.sumOf { it.frames } * perFrame
     val mix = ShortArray(pairs * 2)
@@ -153,6 +167,11 @@ fun buildSoundtrack(context: Context, project: Project): File? {
             val skip = (scene.audioStartMs * SAMPLE_RATE / 1000).toInt() * 2
             val voice = decode(scene.audio, skip + length)
             if (voice.size > skip) mixInto(mix, voice.copyOfRange(skip, voice.size), start, scene.voiceVolume / 100f)
+        }
+        if (hasClipSound(scene)) {
+            val skip = (scene.videoStartMs * SAMPLE_RATE / 1000).toInt() * 2
+            val sound = decode(scene.video, skip + length)
+            if (sound.size > skip) mixInto(mix, sound.copyOfRange(skip, sound.size), start, scene.videoVolume / 100f)
         }
         if (scene.sfx != 0) mixInto(mix, soundEffect(scene.sfx), start)
         start += length

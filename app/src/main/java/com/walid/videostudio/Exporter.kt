@@ -20,6 +20,7 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import androidx.media3.common.Effect
 import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.TextureOverlay
@@ -186,8 +187,11 @@ private class Leaving(private val make: () -> Bitmap, private val transition: In
 }
 
 /** The scene image cropped to the output shape with the filter applied, so preview and export match. */
-fun sceneBitmap(scene: Scene, project: Project): Bitmap {
-    val image = checkNotNull(BitmapFactory.decodeFile(scene.image)) { "صورة مشهد ناقصة أو تالفة" }
+fun sceneBitmap(scene: Scene, project: Project): Bitmap =
+    frameBitmap(checkNotNull(BitmapFactory.decodeFile(scene.image)) { "صورة مشهد ناقصة أو تالفة" }, project)
+
+/** Crops a picture to the output shape with the filter. Recycles the source. */
+fun frameBitmap(image: Bitmap, project: Project): Bitmap {
     val w = project.width
     val h = project.height
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -207,7 +211,8 @@ fun sceneBitmap(scene: Scene, project: Project): Bitmap {
 
 /** What a scene looks like at its end; the start of the next transition. */
 fun lastFrame(scene: Scene, index: Int, project: Project): Bitmap {
-    val image = sceneBitmap(scene, project)
+    val image = if (scene.video.isEmpty()) sceneBitmap(scene, project)
+    else VideoFrames(scene.video).use { frameBitmap(it.at(scene.videoStartMs + scene.durationMs - 34), project) }
     val w = project.width
     val h = project.height
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -316,12 +321,25 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
     val output = File(context.cacheDir, "export.mp4").apply { delete() }
     val items = project.scenes.mapIndexed { index, scene ->
         val durationUs = scene.durationUs
-        val media = MediaItem.Builder()
+        val video = scene.video.isNotEmpty()
+        val media = if (video) MediaItem.Builder()
+            .setUri(Uri.fromFile(File(scene.video)))
+            .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(scene.videoStartMs)
+                .setEndPositionMs(scene.videoStartMs + scene.durationMs)
+                .build())
+            .build()
+        else MediaItem.Builder()
             .setUri(Uri.fromFile(images[index]))
             .setImageDurationMs((durationUs + 999) / 1000)
             .build()
         val effects = buildList<Effect> {
             add(Presentation.createForWidthAndHeight(project.width, project.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+            if (video) {
+                add(FrameDropEffect.createDefaultFrameDropEffect(FPS.toFloat()))
+                // Picture scenes have the filter baked in; clips get it here.
+                if (project.filter != 0) add(filterEffect(project.filter))
+            }
             add(CameraMove(scene, index, durationUs, project.width.toFloat() / project.height))
             val overlays = mutableListOf<TextureOverlay>()
             if (scene.title.isNotBlank() || scene.text.isNotBlank()) {
@@ -338,9 +356,10 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             if (overlays.isNotEmpty()) add(OverlayEffect(ImmutableList.copyOf(overlays)))
             add(Fade(scene, project.scenes.getOrNull(index + 1), durationUs))
         }
-        EditedMediaItem.Builder(media)
-            .setDurationUs(durationUs)
-            .setFrameRate(FPS)
+        val item = EditedMediaItem.Builder(media)
+        // A clip's sound goes through the soundtrack, where its level is set.
+        if (video) item.setRemoveAudio(true) else item.setDurationUs(durationUs).setFrameRate(FPS)
+        item
             .setEffects(Effects(emptyList(), effects))
             .build()
     }
@@ -367,8 +386,20 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
         val audio = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(soundtrack))).build()
         sequences.add(EditedMediaItemSequence(listOf(audio)))
     }
-    transformer.start(Composition.Builder(sequences).build(), output.absolutePath)
+    val composition = Composition.Builder(sequences)
+    if (project.scenes.any { it.video.isNotEmpty() }) {
+        composition.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+    }
+    transformer.start(composition.build(), output.absolutePath)
     return transformer
+}
+
+@UnstableApi
+private fun filterEffect(filter: Int): RgbMatrix {
+    val m = filterMatrix(filter)
+    // OpenGL order: one column after another.
+    val gl = floatArrayOf(m[0], m[3], m[6], 0f, m[1], m[4], m[7], 0f, m[2], m[5], m[8], 0f, 0f, 0f, 0f, 1f)
+    return RgbMatrix { _, _ -> gl }
 }
 
 private fun saveToGallery(context: Context, video: File, name: String): Uri {
