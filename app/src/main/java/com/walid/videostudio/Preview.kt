@@ -136,7 +136,7 @@ fun Stage(project: Project, shot: Shot, index: Int, localMs: Long, timeMs: Long,
                 drawLeaving(native, leaving, scene.transition, p, leaving.width, leaving.height)
                 native.restore()
             }
-            if (project.texts.isNotEmpty()) drawImage(texts.at(timeMs).asImageBitmap(), dstSize = full)
+            if (project.texts.isNotEmpty() || project.overlays.isNotEmpty()) drawImage(texts.at(timeMs).asImageBitmap(), dstSize = full)
             atmosphere?.let { drawImage(it.at(timeMs / 1000f).asImageBitmap(), dstSize = full) }
             drawRect(Color.Black, alpha = 1f - light)
         }

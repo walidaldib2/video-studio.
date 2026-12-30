@@ -1,6 +1,8 @@
 package com.walid.videostudio
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.RectF
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -9,33 +11,51 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 
-/** The free texts visible at a moment, on a transparent layer. Null state is cached: it redraws only on change. */
+/** The overlay pictures and free texts visible at a moment, on a transparent layer. Null state is cached: it redraws only on change. */
 class TextLayer(private val project: Project) {
-    private var key: List<Pair<TextItem, Int>>? = null
+    private var key: Pair<List<Pair<Overlay, Int>>, List<Pair<TextItem, Int>>>? = null
+    private val pictures = mutableMapOf<String, Bitmap?>()
     private var bitmap: Bitmap? = null
 
     fun at(timeMs: Long): Bitmap {
         val visible = project.texts
             .filter { timeMs >= it.startMs && timeMs < it.startMs + it.durationMs && it.text.isNotBlank() }
-            .map { it to step(it, timeMs) }
-        bitmap?.let { if (visible == key) return it }
-        key = visible
-        return draw(visible).also { bitmap = it }
+            .map { it to step(it.anim, it.startMs, it.durationMs, timeMs) }
+        val over = project.overlays
+            .filter { timeMs >= it.startMs && timeMs < it.startMs + it.durationMs }
+            .map { it to step(it.anim, it.startMs, it.durationMs, timeMs) }
+        val now = over to visible
+        bitmap?.let { if (now == key) return it }
+        key = now
+        return draw(over, visible).also { bitmap = it }
     }
 
     /** Ten steps of appearing at the start and disappearing at the end. */
-    private fun step(item: TextItem, timeMs: Long): Int {
-        if (item.anim == 0) return 10
-        val edge = minOf(timeMs - item.startMs, item.startMs + item.durationMs - timeMs)
+    private fun step(anim: Int, startMs: Long, durationMs: Long, timeMs: Long): Int {
+        if (anim == 0) return 10
+        val edge = minOf(timeMs - startMs, startMs + durationMs - timeMs)
         return (edge / 30).toInt().coerceIn(1, 10)
     }
 
-    private fun draw(visible: List<Pair<TextItem, Int>>): Bitmap {
+    private fun draw(over: List<Pair<Overlay, Int>>, visible: List<Pair<TextItem, Int>>): Bitmap {
         val width = project.width
         val height = project.height
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         val unit = minOf(width, height) / 1080f
+        // Pictures first, so texts stay readable on top of them.
+        for ((item, step) in over) {
+            val picture = pictures.getOrPut(item.image) { BitmapFactory.decodeFile(item.image) } ?: continue
+            val appear = ease(step / 10f)
+            val grow = if (item.anim == 3) 0.5f + 0.5f * appear else 1f
+            val w = item.width * width * grow
+            val h = w * picture.height / picture.width
+            val cx = item.x * width
+            val cy = item.y * height + if (item.anim == 2) (1 - appear) * 80 * unit else 0f
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            paint.alpha = (255 * appear * item.opacity).toInt()
+            canvas.drawBitmap(picture, null, RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), paint)
+        }
         for ((item, step) in visible) {
             val appear = ease(step / 10f)
             val color = intArrayOf(Color.WHITE, Color.rgb(255, 209, 64), Color.rgb(235, 64, 52),

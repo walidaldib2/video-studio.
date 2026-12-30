@@ -372,7 +372,8 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             }
             if (project.effects == 1) overlays.add(Dust(project, project.scenes.take(index).sumOf { it.durationUs }))
             val startUs = project.scenes.take(index).sumOf { it.durationUs }
-            if (project.texts.any { it.startMs * 1000 < startUs + durationUs && (it.startMs + it.durationMs) * 1000 > startUs }) {
+            val spans = project.texts.map { it.startMs to it.durationMs } + project.overlays.map { it.startMs to it.durationMs }
+            if (spans.any { (from, length) -> from * 1000 < startUs + durationUs && (from + length) * 1000 > startUs }) {
                 overlays.add(FreeTexts(project, startUs))
             }
             if (overlays.isNotEmpty()) add(OverlayEffect(ImmutableList.copyOf(overlays)))

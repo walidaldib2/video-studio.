@@ -445,4 +445,30 @@ class ExportTest {
         assertTrue("sound", File(restored.music).length() == 4044L && restored.clips[0].path == restored.music)
         assertTrue("data", restored.scenes[0].keys == project.scenes[0].keys && restored.texts == project.texts)
     }
+
+    /** A logo over the video keeps its transparent parts, shows only in its time, and survives saving. */
+    @Test fun exportsOverlayPicture() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = Store(context)
+        val logo = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        Canvas(logo).drawCircle(100f, 100f, 90f, Paint().apply { color = Color.RED })
+        val png = File(context.filesDir, "logo.png")
+        png.outputStream().use { logo.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val sticker = store.importSticker(android.net.Uri.fromFile(png))
+        val scene = Scene("1", quarters(context, "ov.jpg", List(4) { Color.BLUE }), "", 3, move = 4)
+        val project = Project("o", "ci-overlay", listOf(scene), hd = false,
+            overlays = listOf(Overlay("l", sticker, 1000, 1000, x = 0.5f, y = 0.5f, width = 0.5f, anim = 0)))
+        store.save(listOf(project))
+        assertTrue("saved", store.load().single() == project)
+        val meta = exportWithSound(context, project)
+        fun frame(ms: Long) = meta.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        val shown = frame(1500)
+        val centre = shown.getPixel(360, 640)
+        // Inside the logo's square but outside its circle: the video shows through.
+        val corner = shown.getPixel(360 - 165, 640 - 165)
+        assertTrue("logo ${Integer.toHexString(centre)}", Color.red(centre) > 200 && Color.blue(centre) < 80)
+        assertTrue("clear ${Integer.toHexString(corner)}", Color.blue(corner) > 200 && Color.red(corner) < 80)
+        for (ms in listOf(500L, 2500L)) assertTrue("gone at $ms", Color.red(frame(ms).getPixel(360, 640)) < 80)
+        meta.release()
+    }
 }

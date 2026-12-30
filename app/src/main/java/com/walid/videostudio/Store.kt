@@ -69,7 +69,12 @@ class Store(private val context: Context) {
                         Clip(it.getString("id"), it.getString("path"), it.getLong("startMs"), it.getLong("durationMs"),
                             it.getLong("sourceMs"), it.optLong("trimMs"), it.optInt("volume", 100),
                             it.optLong("fadeInMs"), it.optLong("fadeOutMs"))
-                    }, p.optInt("font"), p.optString("fontFile"))
+                    }, p.optInt("font"), p.optString("fontFile"),
+                    p.optJSONArray("overlays").objects().map {
+                        Overlay(it.getString("id"), it.getString("image"), it.getLong("startMs"), it.getLong("durationMs"),
+                            it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("width").toFloat(),
+                            it.getDouble("opacity").toFloat(), it.getInt("anim"))
+                    })
     }
 
     private fun json(p: Project): JSONObject {
@@ -94,6 +99,13 @@ class Store(private val context: Context) {
         return JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)
                 .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox).put("effects", p.effects).put("font", p.font).put("fontFile", p.fontFile)
+                .put("overlays", JSONArray().apply {
+                    p.overlays.forEach {
+                        put(JSONObject().put("id", it.id).put("image", it.image).put("startMs", it.startMs)
+                            .put("durationMs", it.durationMs).put("x", it.x.toDouble()).put("y", it.y.toDouble())
+                            .put("width", it.width.toDouble()).put("opacity", it.opacity.toDouble()).put("anim", it.anim))
+                    }
+                })
                 .put("texts", JSONArray().apply {
                     p.texts.forEach {
                         put(JSONObject().put("id", it.id).put("text", it.text).put("startMs", it.startMs)
@@ -111,13 +123,14 @@ class Store(private val context: Context) {
     }
 
     private fun Project.files(): List<String> =
-        (scenes.flatMap { listOf(it.image, it.audio, it.video) } + music + fontFile + clips.map { it.path })
+        (scenes.flatMap { listOf(it.image, it.audio, it.video) } + music + fontFile + clips.map { it.path } + overlays.map { it.image })
             .filter { it.isNotEmpty() }.distinct()
 
     private fun Project.withFiles(map: (String) -> String): Project {
         fun path(p: String) = if (p.isEmpty()) p else map(p)
         return copy(scenes = scenes.map { it.copy(image = path(it.image), audio = path(it.audio), video = path(it.video)) },
-            music = path(music), fontFile = path(fontFile), clips = clips.map { it.copy(path = path(it.path)) })
+            music = path(music), fontFile = path(fontFile), clips = clips.map { it.copy(path = path(it.path)) },
+            overlays = overlays.map { it.copy(image = path(it.image)) })
     }
 
     /** Writes the project and every file it uses into one zip. */
@@ -198,7 +211,7 @@ class Store(private val context: Context) {
     /** Removes images no project uses. Skipped if the projects file was ever unreadable. */
     fun deleteUnusedImages(projects: List<Project>) {
         if (!file.baseFile.exists() || File(context.filesDir, "projects.bad.json").exists()) return
-        val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio, it.video) } + p.music + p.fontFile + p.clips.map { it.path } }.toSet()
+        val used = projects.flatMap { p -> p.scenes.flatMap { listOf(it.image, it.audio, it.video) } + p.music + p.fontFile + p.clips.map { it.path } + p.overlays.map { it.image } }.toSet()
         listOf(images, sounds, fonts, videos).flatMap { it.listFiles()?.toList() ?: emptyList() }
             .filter { it.absolutePath !in used }.forEach { it.delete() }
     }
@@ -276,6 +289,32 @@ class Store(private val context: Context) {
         val target = File(images, "${UUID.randomUUID()}.jpg")
         target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         bitmap.recycle()
+        return target.absolutePath
+    }
+
+    /** A picture to lay over the video. Saved as PNG so a logo keeps its transparent parts. */
+    fun importSticker(uri: Uri): String {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val largest = maxOf(info.size.width, info.size.height)
+            if (largest > 1080) {
+                val k = 1080f / largest
+                decoder.setTargetSize((info.size.width * k).toInt(), (info.size.height * k).toInt())
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        val target = File(images, "${UUID.randomUUID()}.png")
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        return target.absolutePath
+    }
+
+    /** Saves the picture a clip shows localMs into its scene, as it is in the file. */
+    fun stillFrom(scene: Scene, localMs: Long): String {
+        val target = File(images, "${UUID.randomUUID()}.jpg")
+        val frame = VideoFrames(scene.video).use { it.at(scene.videoStartMs + localMs * scene.speed / 100) }
+        target.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        frame.recycle()
         return target.absolutePath
     }
 }

@@ -34,7 +34,8 @@ data class Project(val id: String, val name: String, val scenes: List<Scene> = e
     val effects: Int = 0,
     val texts: List<TextItem> = emptyList(), val clips: List<Clip> = emptyList(),
     /** Font of the titles and subtitles; fontFile is a font the person added from the phone. */
-    val font: Int = 0, val fontFile: String = ""
+    val font: Int = 0, val fontFile: String = "",
+    val overlays: List<Overlay> = emptyList()
 ) {
     val totalMs: Long get() = scenes.sumOf { it.durationUs } / 1000
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
@@ -263,7 +264,11 @@ val TEMPLATES = listOf(
     Template("حكاية سينمائية", "حركة هادية، تداخل ناعم، عنوان ذهبي", 1, false, 1, 0, false, AUTO_MOVE, 1, DISSOLVE, true, 50),
     Template("تيك توك سريع", "كلام كبير كلمة كلمة، حركة قوية، انزلاق", 0, true, 2, 1, false, AUTO_MOVE, 2, SLIDE, true, 75),
     Template("وثائقي", "ألوان باردة، كلام بخلفية، إظلام بين المشاهد", 2, false, 0, 0, true, AUTO_MOVE, 0, FADE, false, 50),
-    Template("ذكريات", "لون قديم، تقريب بطيء، تداخل", 4, false, 1, 0, true, 0, 0, DISSOLVE, false, 75)
+    Template("ذكريات", "لون قديم، تقريب بطيء، تداخل", 4, false, 1, 0, true, 0, 0, DISSOLVE, false, 75),
+    Template("شركة وخدمات", "هادي ومرتب، كلام بخلفية، مسح بين المشاهد", 0, false, 1, 0, true, AUTO_MOVE, 0, WIPE, false, 25),
+    Template("إعلان", "حركة قوية، كلام كبير، تكبير بين المشاهد", 0, true, 2, 1, false, AUTO_MOVE, 2, ZOOM, true, 75),
+    Template("أخبار وتقارير", "واضح وسريع، كلام تحت بخلفية، انزلاق", 0, false, 1, 0, true, AUTO_MOVE, 0, SLIDE, false, 25),
+    Template("شرح وتعليم", "من غير تشتيت، كلام كبير بخلفية، تداخل", 0, false, 2, 0, true, AUTO_MOVE, 0, DISSOLVE, true, 25)
 )
 
 /** When the title first shows inside its scene. */
@@ -375,4 +380,31 @@ fun adjustMatrix(filter: Int, brightness: Int, contrast: Int, saturation: Int): 
         out[row * 4 + 3] = offset
     }
     return out
+}
+
+/** A picture or logo laid over the video. x and y are its centre; width is a share of the frame's width. */
+data class Overlay(
+    val id: String, val image: String, val startMs: Long, val durationMs: Long = 3000,
+    val x: Float = 0.5f, val y: Float = 0.3f, val width: Float = 0.4f, val opacity: Float = 1f, val anim: Int = 1
+)
+
+fun Overlay.movedBy(ms: Long) = copy(startMs = maxOf(0, startMs + ms))
+fun Overlay.stretched(ms: Long) = copy(durationMs = maxOf(MIN_ITEM_MS, durationMs + ms))
+
+/**
+ * Stops a clip at localMs: the clip up to there, a still picture of that moment, then the rest.
+ * Null when too close to an edge, or when a voice is recorded on the scene.
+ */
+fun freezeAt(scene: Scene, localMs: Long, still: String, stillId: String, restId: String): List<Scene>? {
+    if (scene.video.isEmpty() || scene.audio.isNotEmpty()) return null
+    val before = localMs * scene.speed / 100
+    if (before < MIN_VIDEO_MS || scene.videoMs - before < MIN_VIDEO_MS) return null
+    val cut = before.toFloat() / scene.videoMs
+    val first = scene.copy(videoMs = before, keys = keysBetween(scene.keys, 0f, cut))
+    val pose = if (scene.keys.isEmpty()) emptyList() else listOf(poseAt(scene.keys, cut).copy(at = 0f))
+    val frozen = Scene(stillId, still, seconds = 2, move = 4, transition = CUT, keys = pose, brightness = scene.brightness,
+        contrast = scene.contrast, saturation = scene.saturation, flip = scene.flip, turn = scene.turn)
+    val rest = scene.copy(id = restId, videoStartMs = scene.videoStartMs + before, videoMs = scene.videoMs - before,
+        transition = CUT, sfx = 0, title = "", text = "", keys = keysBetween(scene.keys, cut, 1f))
+    return listOf(first, frozen, rest)
 }

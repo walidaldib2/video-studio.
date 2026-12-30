@@ -57,6 +57,17 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
         return
     }
     BackHandler(onBack = onClose)
+    val pickSticker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { withContext(Dispatchers.IO) { store.importSticker(uri) } }
+                .onSuccess { path ->
+                    val id = UUID.randomUUID().toString()
+                    change { p -> p.copy(overlays = p.overlays + Overlay(id, path, timeMs.coerceIn(0, p.totalMs))) }
+                    selected = id
+                }
+                .onFailure { message = "معرفتش أفتح الصورة" }
+        }
+    }
     val voice = rememberVoiceRecorder(store, { message = it }) { at, path, ms ->
         val id = UUID.randomUUID().toString()
         change { p ->
@@ -96,7 +107,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
             val atmosphere = remember(project.effects, project.aspect, project.hd) {
                 if (project.effects == 1) Atmosphere(project.width, project.height) else null
             }
-            val texts = remember(project.texts, project.aspect, project.hd, project.fontFile) { TextLayer(project) }
+            val texts = remember(project.texts, project.overlays, project.aspect, project.hd, project.fontFile) { TextLayer(project) }
             val latestLocal by rememberUpdatedState(local)
             shot?.let { current -> if (scene != null) LiveVideo(scene, project, current) { latestLocal } }
             shot?.let { Stage(project, it, index, local, time, atmosphere, texts) }
@@ -116,7 +127,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
             val density = LocalDensity.current
             val pxPerMs = with(density) { zoom.dp.toPx() } / 1000f
             fun width(ms: Long) = (ms * zoom / 1000f).dp
-            val end = maxOf(total, project.texts.maxOfOrNull { it.startMs + it.durationMs } ?: 0)
+            val end = maxOf(total, project.texts.maxOfOrNull { it.startMs + it.durationMs } ?: 0, project.overlays.maxOfOrNull { it.startMs + it.durationMs } ?: 0)
             Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // Ruler: tap or drag to move the playhead.
                 Box(Modifier.width(width(end) + 48.dp).height(30.dp).background(Color(0xFF2A2620)).testTag("ruler")
@@ -171,6 +182,16 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                         start += s.durationMs
                     }
                 }
+                Track("صور ولوجو فوق", width(end)) {
+                    project.overlays.forEach { o ->
+                        fun edit(f: (Overlay) -> Overlay) =
+                            change { p -> p.copy(overlays = p.overlays.map { if (it.id == o.id) f(it) else it }) }
+                        Block("over-${o.id}", width(o.startMs), width(o.durationMs), "🖼", Color(0xFF2D5A6B),
+                            selected == o.id, { selected = o.id; timeMs = o.startMs + minOf(500, o.durationMs / 2) },
+                            onMove = { ms -> edit { it.movedBy(ms) } }, onEnd = { ms -> edit { it.stretched(ms) } },
+                            pxPerMs = pxPerMs)
+                    }
+                }
                 Track("نصوص", width(end)) {
                     project.texts.forEach { t ->
                         fun edit(f: (TextItem) -> TextItem) =
@@ -216,16 +237,35 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     selected = id
                 }) { Text("+ نص") }
                 OutlinedButton({ pickSound.launch("audio/*") }) { Text("+ صوت أو مؤثر") }
+                OutlinedButton({ pickSticker.launch("image/*") }) { Text("+ صورة أو لوجو فوق") }
                 // The recording is placed where the red line was when it started.
                 OutlinedButton({ voice.toggle(voice.recordingFor.ifEmpty { time.toString() }) }) {
                     Text(if (voice.recordingFor.isEmpty()) "● سجل عند الخط" else "■ إيقاف التسجيل")
                 }
             }
             if (message.isNotEmpty()) Text(message)
+            val over = project.overlays.find { it.id == selected }
             val text = project.texts.find { it.id == selected }
             val clip = project.clips.find { it.id == selected }
             val at = project.scenes.indexOfFirst { it.id == selected }
-            if (text != null) {
+            if (over != null) {
+                fun edit(f: (Overlay) -> Overlay) =
+                    change { p -> p.copy(overlays = p.overlays.map { if (it.id == over.id) f(it) else it }) }
+                Text("الحجم")
+                Slider(over.width, { v -> edit { it.copy(width = v) } }, valueRange = 0.1f..1f)
+                Text("الشفافية")
+                Slider(over.opacity, { v -> edit { it.copy(opacity = v) } }, valueRange = 0.1f..1f)
+                Text("المكان: يمين وشمال")
+                Slider(over.x, { v -> edit { it.copy(x = v) } }, valueRange = 0f..1f)
+                Text("المكان: فوق وتحت")
+                Slider(over.y, { v -> edit { it.copy(y = v) } }, valueRange = 0f..1f)
+                Text("الظهور والاختفاء")
+                Chips(ITEM_ANIM_NAMES, over.anim) { n -> edit { it.copy(anim = n) } }
+                Row {
+                    TextButton({ edit { it.copy(startMs = 0, durationMs = total) } }) { Text("طول الفيديو كله") }
+                    TextButton({ change { p -> p.copy(overlays = p.overlays.filterNot { it.id == over.id }) } }) { Text("امسح") }
+                }
+            } else if (text != null) {
                 fun edit(f: (TextItem) -> TextItem) =
                     change { p -> p.copy(texts = p.texts.map { if (it.id == text.id) f(it) else it }) }
                 OutlinedTextField(text.text, { v -> edit { it.copy(text = v) } }, label = { Text("الكلام") },
@@ -303,6 +343,27 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                         edit { it.copy(videoVolume = VIDEO_VOLUMES[n]) }
                     }
                 }
+                if (s.video.isNotEmpty()) OutlinedButton({
+                    val local = time - project.scenes.take(at).sumOf { it.durationMs }
+                    if (freezeAt(s, local, "", "a", "b") == null) {
+                        message = if (s.audio.isNotEmpty()) "شيل التسجيل من المشهد الأول"
+                        else "حط الخط الأحمر جوه المقطع، بعيد عن طرفيه"
+                    } else scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { store.stillFrom(s, local) } }
+                            .onSuccess { still ->
+                                val stillId = UUID.randomUUID().toString()
+                                change { p ->
+                                    p.copy(scenes = p.scenes.flatMap {
+                                        if (it.id != s.id) listOf(it)
+                                        else freezeAt(it, local, still, stillId, UUID.randomUUID().toString()) ?: listOf(it)
+                                    })
+                                }
+                                selected = stillId
+                                message = "اللقطة اتجمدت ثانيتين"
+                            }
+                            .onFailure { message = "معرفتش آخد اللقطة" }
+                    }
+                }) { Text("❄ جمّد اللقطة عند الخط") }
                 AdjustTools(s, ::edit)
                 Text("الحركة")
                 Chips(listOf("تلقائي") + MOVE_NAMES.drop(1), if (s.keys.isEmpty()) s.move + 1 else -1) { n ->

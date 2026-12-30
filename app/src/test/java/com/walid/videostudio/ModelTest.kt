@@ -194,4 +194,15 @@ class ModelTest {
         val m = adjustMatrix(0, 0, 100, 100)
         org.junit.Assert.assertArrayEquals(floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f), m, 0.001f)
     }
+
+    @Test fun freezeKeepsEveryMomentOfTheClip() {
+        val scene = Scene("v", "p", video = "f", videoMs = 4000, videoSourceMs = 4000, speed = 200)
+        val (first, still, rest) = freezeAt(scene, 500, "s", "a", "b")!!
+        org.junit.Assert.assertEquals(1000L, first.videoMs)
+        org.junit.Assert.assertEquals("s", still.image)
+        org.junit.Assert.assertEquals(1000L, rest.videoStartMs)
+        org.junit.Assert.assertEquals(4000L, first.videoMs + rest.videoMs)
+        org.junit.Assert.assertNull(freezeAt(scene, 100, "s", "a", "b"))
+        org.junit.Assert.assertNull(freezeAt(scene.copy(audio = "x"), 500, "s", "a", "b"))
+    }
 }
