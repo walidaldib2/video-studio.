@@ -6,6 +6,10 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.File
+import java.io.ByteArrayOutputStream
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -127,6 +131,37 @@ fun writeWav(file: File, samples: ShortArray) {
     }
 }
 
+/** Faster or slower sound at the same pitch. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun changeSpeed(samples: ShortArray, speed: Float): ShortArray {
+    if (speed == 1f) return samples
+    val sonic = SonicAudioProcessor()
+    sonic.setSpeed(speed)
+    sonic.configure(AudioProcessor.AudioFormat(SAMPLE_RATE, 2, C.ENCODING_PCM_16BIT))
+    sonic.flush()
+    val out = ByteArrayOutputStream()
+    fun drain() {
+        while (true) {
+            val buffer = sonic.output
+            if (!buffer.hasRemaining()) break
+            val bytes = ByteArray(buffer.remaining())
+            buffer.get(bytes)
+            out.write(bytes)
+        }
+    }
+    val input = ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder())
+    input.asShortBuffer().put(samples)
+    while (input.hasRemaining()) {
+        sonic.queueInput(input)
+        drain()
+    }
+    sonic.queueEndOfStream()
+    while (!sonic.isEnded) drain()
+    val result = ShortArray(out.size() / 2)
+    ByteBuffer.wrap(out.toByteArray()).order(ByteOrder.nativeOrder()).asShortBuffer().get(result)
+    return result
+}
+
 /** A video scene that is not muted and whose file has a sound track. */
 private fun hasClipSound(scene: Scene): Boolean {
     if (scene.video.isEmpty() || scene.videoVolume == 0) return false
@@ -170,8 +205,12 @@ fun buildSoundtrack(context: Context, project: Project): File? {
         }
         if (hasClipSound(scene)) {
             val skip = (scene.videoStartMs * SAMPLE_RATE / 1000).toInt() * 2
-            val sound = decode(scene.video, skip + length)
-            if (sound.size > skip) mixInto(mix, sound.copyOfRange(skip, sound.size), start, scene.videoVolume / 100f)
+            val wanted = (scene.videoMs * SAMPLE_RATE / 1000).toInt() * 2
+            val sound = decode(scene.video, skip + wanted)
+            if (sound.size > skip) {
+                val part = changeSpeed(sound.copyOfRange(skip, sound.size), scene.speed / 100f)
+                mixInto(mix, part.copyOf(minOf(part.size, length)), start, scene.videoVolume / 100f)
+            }
         }
         if (scene.sfx != 0) mixInto(mix, soundEffect(scene.sfx), start)
         start += length

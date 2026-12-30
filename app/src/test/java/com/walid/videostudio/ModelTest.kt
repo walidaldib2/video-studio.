@@ -180,4 +180,18 @@ class ModelTest {
         org.junit.Assert.assertEquals(a.videoStartMs + a.videoMs, b.videoStartMs)
         org.junit.Assert.assertEquals(4000L, a.videoMs + b.videoMs)
     }
+
+    @Test fun speedChangesLengthAndSplit() {
+        val scene = Scene("v", "p", video = "f", videoMs = 4000, videoSourceMs = 4000, speed = 200)
+        org.junit.Assert.assertEquals(2000L, scene.durationMs)
+        val (a, b) = splitScene(scene, "w")!!
+        org.junit.Assert.assertEquals(2000L, a.videoMs)
+        org.junit.Assert.assertEquals(2000L, b.videoStartMs)
+        org.junit.Assert.assertEquals(8000L, scene.copy(speed = 50).durationMs)
+    }
+
+    @Test fun neutralAdjustmentChangesNothing() {
+        val m = adjustMatrix(0, 0, 100, 100)
+        org.junit.Assert.assertArrayEquals(floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f), m, 0.001f)
+    }
 }

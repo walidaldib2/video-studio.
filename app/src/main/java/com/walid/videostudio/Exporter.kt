@@ -21,6 +21,8 @@ import android.text.TextPaint
 import androidx.media3.common.Effect
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.TextureOverlay
@@ -188,18 +190,28 @@ private class Leaving(private val make: () -> Bitmap, private val transition: In
 
 /** The scene image cropped to the output shape with the filter applied, so preview and export match. */
 fun sceneBitmap(scene: Scene, project: Project): Bitmap =
-    frameBitmap(checkNotNull(BitmapFactory.decodeFile(scene.image)) { "صورة مشهد ناقصة أو تالفة" }, project)
+    frameBitmap(checkNotNull(BitmapFactory.decodeFile(scene.image)) { "صورة مشهد ناقصة أو تالفة" }, project, scene)
 
 /** Crops a picture to the output shape with the filter. Recycles the source. */
-fun frameBitmap(image: Bitmap, project: Project): Bitmap {
+fun frameBitmap(source: Bitmap, project: Project, scene: Scene): Bitmap {
+    var image = source
+    if (scene.flip || scene.turn != 0) {
+        val turned = Matrix().apply {
+            postScale(if (scene.flip) -1f else 1f, 1f)
+            postRotate(90f * scene.turn)
+        }
+        image = Bitmap.createBitmap(source, 0, 0, source.width, source.height, turned, true)
+        if (image !== source) source.recycle()
+    }
     val w = project.width
     val h = project.height
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val cover = maxOf(w.toFloat() / image.width, h.toFloat() / image.height)
-    val m = filterMatrix(project.filter)
+    val m = adjustMatrix(project.filter, scene.brightness, scene.contrast, scene.saturation)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(floatArrayOf(
-            m[0], m[1], m[2], 0f, 0f, m[3], m[4], m[5], 0f, 0f, m[6], m[7], m[8], 0f, 0f, 0f, 0f, 0f, 1f, 0f
+            m[0], m[1], m[2], 0f, m[3] * 255, m[4], m[5], m[6], 0f, m[7] * 255, m[8], m[9], m[10], 0f, m[11] * 255,
+            0f, 0f, 0f, 1f, 0f
         ))
     }
     val left = (w - image.width * cover) / 2
@@ -212,7 +224,7 @@ fun frameBitmap(image: Bitmap, project: Project): Bitmap {
 /** What a scene looks like at its end; the start of the next transition. */
 fun lastFrame(scene: Scene, index: Int, project: Project): Bitmap {
     val image = if (scene.video.isEmpty()) sceneBitmap(scene, project)
-    else VideoFrames(scene.video).use { frameBitmap(it.at(scene.videoStartMs + scene.durationMs - 34), project) }
+    else VideoFrames(scene.video).use { frameBitmap(it.at(scene.videoStartMs + (scene.durationMs - 34) * scene.speed / 100), project, scene) }
     val w = project.width
     val h = project.height
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -326,7 +338,7 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             .setUri(Uri.fromFile(File(scene.video)))
             .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder()
                 .setStartPositionMs(scene.videoStartMs)
-                .setEndPositionMs(scene.videoStartMs + scene.durationMs)
+                .setEndPositionMs(scene.videoStartMs + scene.videoMs)
                 .build())
             .build()
         else MediaItem.Builder()
@@ -334,11 +346,21 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             .setImageDurationMs((durationUs + 999) / 1000)
             .build()
         val effects = buildList<Effect> {
+            if (video) {
+                if (scene.speed != 100) add(SpeedChangeEffect(scene.speed / 100f))
+                if (scene.flip || scene.turn != 0) add(ScaleAndRotateTransformation.Builder()
+                    .setScale(if (scene.flip) -1f else 1f, 1f)
+                    // Counted counterclockwise here.
+                    .setRotationDegrees((360f - 90f * scene.turn) % 360f)
+                    .build())
+            }
             add(Presentation.createForWidthAndHeight(project.width, project.height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
             if (video) {
                 add(FrameDropEffect.createDefaultFrameDropEffect(FPS.toFloat()))
                 // Picture scenes have the filter baked in; clips get it here.
-                if (project.filter != 0) add(filterEffect(project.filter))
+                if (project.filter != 0 || scene.brightness != 0 || scene.contrast != 100 || scene.saturation != 100) {
+                    add(colorEffect(adjustMatrix(project.filter, scene.brightness, scene.contrast, scene.saturation)))
+                }
             }
             add(CameraMove(scene, index, durationUs, project.width.toFloat() / project.height))
             val overlays = mutableListOf<TextureOverlay>()
@@ -395,10 +417,9 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
 }
 
 @UnstableApi
-private fun filterEffect(filter: Int): RgbMatrix {
-    val m = filterMatrix(filter)
-    // OpenGL order: one column after another.
-    val gl = floatArrayOf(m[0], m[3], m[6], 0f, m[1], m[4], m[7], 0f, m[2], m[5], m[8], 0f, 0f, 0f, 0f, 1f)
+private fun colorEffect(m: FloatArray): RgbMatrix {
+    // OpenGL order: one column after another; the last column is the offset.
+    val gl = floatArrayOf(m[0], m[4], m[8], 0f, m[1], m[5], m[9], 0f, m[2], m[6], m[10], 0f, m[3], m[7], m[11], 1f)
     return RgbMatrix { _, _ -> gl }
 }
 

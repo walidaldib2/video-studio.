@@ -11,11 +11,16 @@ data class Scene(
     /** A video clip scene: videoMs of the file from videoStartMs. `image` is its first picture. */
     val video: String = "", val videoStartMs: Long = 0, val videoMs: Long = 0, val videoSourceMs: Long = 0,
     /** Level of the clip's own sound; 0 mutes it. */
-    val videoVolume: Int = 100
+    val videoVolume: Int = 100,
+    /** Picture adjustments: brightness -50..50, contrast and saturation 50..150 (100 = unchanged). */
+    val brightness: Int = 0, val contrast: Int = 100, val saturation: Int = 100,
+    val flip: Boolean = false, val turn: Int = 0,
+    /** Playing speed of a video clip in percent. */
+    val speed: Int = 100
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {
-        val ms = if (video.isNotEmpty()) videoMs else if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
+        val ms = if (video.isNotEmpty()) videoMs * 100 / speed else if (audio.isNotEmpty() && audioMs > 0) audioMs else seconds * 1000L
         return ((ms * FPS + 999) / 1000).toInt()
     }
     val durationUs: Long get() = frames * 1_000_000L / FPS
@@ -227,8 +232,9 @@ fun splitScene(scene: Scene, newId: String): Pair<Scene, Scene>? {
         else second.copy(audio = "", audioMs = 0, audioStartMs = 0)
     }
     if (scene.video.isNotEmpty()) {
-        first = first.copy(videoMs = firstMs)
-        second = second.copy(videoStartMs = scene.videoStartMs + firstMs, videoMs = scene.videoMs - firstMs)
+        val part = firstMs * scene.speed / 100
+        first = first.copy(videoMs = part)
+        second = second.copy(videoStartMs = scene.videoStartMs + part, videoMs = scene.videoMs - part)
     } else if (scene.audio.isEmpty()) {
         first = first.copy(seconds = scene.seconds - scene.seconds / 2)
         second = second.copy(seconds = scene.seconds / 2)
@@ -347,4 +353,26 @@ fun Scene.videoStretched(ms: Long): Scene =
 fun Scene.videoTrimmedStart(ms: Long): Scene {
     val d = ms.coerceIn(-videoStartMs, maxOf(0, videoMs - MIN_VIDEO_MS))
     return copy(videoStartMs = videoStartMs + d, videoMs = videoMs - d)
+}
+
+val SPEEDS = listOf(50, 75, 100, 150, 200)
+val TURN_NAMES = listOf("عادي", "ربع لليمين", "مقلوب", "ربع للشمال")
+
+/** Saturation, then contrast around the middle, then brightness. 3 rows of r, g, b, offset (offset in 0..1). */
+fun adjustMatrix(filter: Int, brightness: Int, contrast: Int, saturation: Int): FloatArray {
+    val f = filterMatrix(filter)
+    val s = saturation / 100f
+    val c = contrast / 100f
+    val offset = 0.5f * (1 - c) + brightness / 100f
+    val grey = floatArrayOf(0.30f, 0.59f, 0.11f)
+    val out = FloatArray(12)
+    for (row in 0..2) {
+        for (col in 0..2) {
+            var v = 0f
+            for (k in 0..2) v += (grey[k] * (1 - s) + if (row == k) s else 0f) * f[k * 3 + col]
+            out[row * 4 + col] = v * c
+        }
+        out[row * 4 + 3] = offset
+    }
+    return out
 }

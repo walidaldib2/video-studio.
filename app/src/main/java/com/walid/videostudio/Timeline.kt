@@ -142,10 +142,10 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                             selected == s.id, { selected = s.id; timeMs = project.scenes.take(i).sumOf { it.durationMs } },
                             // The end of a scene without a voice can be dragged to whole seconds.
                             onStart = if (s.video.isEmpty()) null else { ms ->
-                                change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoTrimmedStart(ms) else it }) }
+                                change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoTrimmedStart(ms * it.speed / 100) else it }) }
                             },
                             onEnd = if (s.video.isNotEmpty()) { ms ->
-                                change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoStretched(ms) else it }) }
+                                change { p -> p.copy(scenes = p.scenes.map { if (it.id == s.id) it.videoStretched(ms * it.speed / 100) else it }) }
                             } else if (s.audio.isNotEmpty()) null else { ms ->
                                 change { p ->
                                     p.copy(scenes = p.scenes.map {
@@ -303,6 +303,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                         edit { it.copy(videoVolume = VIDEO_VOLUMES[n]) }
                     }
                 }
+                AdjustTools(s, ::edit)
                 Text("الحركة")
                 Chips(listOf("تلقائي") + MOVE_NAMES.drop(1), if (s.keys.isEmpty()) s.move + 1 else -1) { n ->
                     edit { it.copy(move = n - 1, keys = emptyList()) }

@@ -373,7 +373,7 @@ class ExportTest {
         val grey = loaded.copy(scenes = listOf(clip), filter = 3)
         val filtered = exportWithSound(context, grey)
         val got = filtered.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST)!!.getPixel(300, 600)
-        val expected = VideoFrames(clip.video).use { frameBitmap(it.at(clip.videoStartMs + 500), grey).getPixel(300, 600) }
+        val expected = VideoFrames(clip.video).use { frameBitmap(it.at(clip.videoStartMs + 500), grey, clip).getPixel(300, 600) }
         assertTrue("filter ${Integer.toHexString(got)} ${Integer.toHexString(expected)}",
             kotlin.math.abs(Color.red(got) - Color.red(expected)) < 25 && kotlin.math.abs(Color.blue(got) - Color.blue(expected)) < 25)
         filtered.release()
@@ -389,5 +389,58 @@ class ExportTest {
         assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
         assertNull(error)
         return MediaMetadataRetriever().apply { setDataSource(File(context.cacheDir, "export.mp4").absolutePath) }
+    }
+
+    /** A flipped, turned, recoloured, double-speed clip: the file must match what the screen draws, and keep time. */
+    @Test fun exportsAdjustedFastClip() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val image = quarters(context, "a.jpg", listOf(Color.rgb(160, 60, 60), Color.rgb(60, 160, 60),
+            Color.rgb(60, 60, 160), Color.rgb(170, 170, 170)))
+        val tone = File(context.filesDir, "a.wav")
+        writeWav(tone, ShortArray(SAMPLE_RATE * 2 * 4) { n -> (9000 * kotlin.math.sin(n / 2 * 0.06)).toInt().toShort() })
+        exportWithSound(context, Project("in", "ci-adjust-source", listOf(Scene("1", image, "", 4, move = 4)), hd = false,
+            clips = listOf(Clip("c", tone.absolutePath, 0, 4000, 4000))))
+        val input = File(context.filesDir, "adjust.mp4")
+        File(context.cacheDir, "export.mp4").copyTo(input, overwrite = true)
+        val clip = Store(context).importVideo(android.net.Uri.fromFile(input))
+            .copy(speed = 200, flip = true, turn = 1, brightness = 10, contrast = 120, saturation = 60, transition = CUT)
+        // A picture after the clip shows whether the clip really took only half its time.
+        val after = Scene("after", quarters(context, "w.jpg", List(4) { Color.WHITE }), "", 1, move = 4, transition = CUT)
+        val project = Project("out", "ci-adjust", listOf(clip, after), hd = false)
+        val expected = VideoFrames(clip.video).use { frameBitmap(it.at(1000), project, clip) }
+        val meta = exportWithSound(context, project)
+        val duration = meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("duration $duration", duration in 2700..3300)
+        val got = meta.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        val wrong = difference(expected, got)
+        val a = expected.getPixel(100, 300)
+        val b = got.getPixel(100, 300)
+        assertTrue("different $wrong ${Integer.toHexString(a)} ${Integer.toHexString(b)}", wrong < 0.03f)
+        assertTrue("colour ${Integer.toHexString(a)} ${Integer.toHexString(b)}", kotlin.math.abs(Color.red(a) - Color.red(b)) +
+            kotlin.math.abs(Color.green(a) - Color.green(b)) + kotlin.math.abs(Color.blue(a) - Color.blue(b)) < 60)
+        val next = meta.getFrameAtTime(2_500_000, MediaMetadataRetriever.OPTION_CLOSEST)!!.getPixel(100, 300)
+        assertTrue("next scene ${Integer.toHexString(next)}", Color.red(next) > 220 && Color.blue(next) > 220)
+        meta.release()
+    }
+
+    @Test fun backupRestoresEverything() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = Store(context)
+        val picture = quarters(context, "bk.jpg", List(4) { Color.RED })
+        val tone = File(context.filesDir, "bk.wav")
+        writeWav(tone, ShortArray(2000) { 100 })
+        val project = Project("bk", "نسخة", listOf(Scene("1", picture, "كلام", 2, keys = listOf(Key(0f, 2f)))),
+            music = tone.absolutePath, texts = listOf(TextItem("t", "عنوان", 0)),
+            clips = listOf(Clip("c", tone.absolutePath, 0, 500, 500)))
+        val zip = File(context.cacheDir, "backup.zip")
+        store.backup(project, android.net.Uri.fromFile(zip))
+        val pictureBytes = File(picture).readBytes()
+        File(picture).delete()
+        tone.delete()
+        val restored = store.restore(android.net.Uri.fromFile(zip))
+        assertTrue("new id", restored.id != project.id)
+        assertTrue("picture", File(restored.scenes[0].image).readBytes().contentEquals(pictureBytes))
+        assertTrue("sound", File(restored.music).length() == 4044L && restored.clips[0].path == restored.music)
+        assertTrue("data", restored.scenes[0].keys == project.scenes[0].keys && restored.texts == project.texts)
     }
 }

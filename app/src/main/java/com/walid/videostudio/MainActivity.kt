@@ -95,6 +95,8 @@ class MainActivity : ComponentActivity() {
     private fun App(store: Store) {
         var projects by remember { mutableStateOf(store.load()) }
         var openId by rememberSaveable { mutableStateOf<String?>(null) }
+        val scope = rememberCoroutineScope()
+        var note by remember { mutableStateOf("") }
         fun update(next: List<Project>) {
             projects = next
             store.save(next)
@@ -109,7 +111,22 @@ class MainActivity : ComponentActivity() {
                 update(projects.map { if (it.id == id) it.copy(name = name) else it })
             }, onDelete = { id -> update(projects.filterNot { it.id == id }) },
                 // The copy shares the media files; they are kept while any project uses them.
-                onCopy = { p -> update(projects + p.copy(id = UUID.randomUUID().toString(), name = "${p.name} (نسخة)")) })
+                onCopy = { p -> update(projects + p.copy(id = UUID.randomUUID().toString(), name = "${p.name} (نسخة)")) },
+                onBackup = { p, uri ->
+                    scope.launch {
+                        note = "بيحفظ النسخة الاحتياطية..."
+                        note = runCatching { withContext(Dispatchers.IO) { store.backup(p, uri) } }
+                            .fold({ "النسخة الاحتياطية اتحفظت" }, { "معرفتش أحفظ النسخة: اتأكد إن فيه مساحة" })
+                    }
+                },
+                onRestore = { uri ->
+                    scope.launch {
+                        note = "بيرجّع المشروع..."
+                        runCatching { withContext(Dispatchers.IO) { store.restore(uri) } }
+                            .onSuccess { update(projects + it); note = "المشروع رجع: ${it.name}" }
+                            .onFailure { note = "الملف ده مش نسخة احتياطية سليمة" }
+                    }
+                }, note = note)
         } else {
             BackHandler { openId = null }
             val history = remember(open.id) { History() }
@@ -129,11 +146,20 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
-                            onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit) {
+                            onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit,
+                            onBackup: (Project, Uri) -> Unit, onRestore: (Uri) -> Unit, note: String) {
         var name by rememberSaveable { mutableStateOf("") }
         var deleting by remember { mutableStateOf<Project?>(null) }
         var renaming by remember { mutableStateOf<Project?>(null) }
         var newName by remember { mutableStateOf("") }
+        var saving by rememberSaveable { mutableStateOf("") }
+        val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            val project = projects.find { it.id == saving }
+            if (uri != null && project != null) onBackup(project, uri)
+        }
+        val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) onRestore(uri)
+        }
         deleting?.let { p ->
             Confirm("مسح مشروع ${p.name}؟", onNo = { deleting = null }) { onDelete(p.id); deleting = null }
         }
@@ -154,6 +180,10 @@ class MainActivity : ComponentActivity() {
             Button(onClick = { onCreate(name.trim()); name = "" }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                 Text("إنشاء مشروع")
             }
+            TextButton({ openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }) {
+                Text("استرجاع مشروع من نسخة احتياطية")
+            }
+            if (note.isNotEmpty()) Text(note)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(projects, key = { _, p -> p.id }) { _, p ->
                     Card(Modifier.fillMaxWidth().clickable { onOpen(p.id) }) {
@@ -163,6 +193,9 @@ class MainActivity : ComponentActivity() {
                                 TextButton({ newName = p.name; renaming = p }) { Text("تغيير الاسم") }
                                 TextButton({ deleting = p }) { Text("مسح") }
                                 TextButton({ onCopy(p) }) { Text("نسخ المشروع") }
+                            }
+                            Row {
+                                TextButton({ saving = p.id; createBackup.launch("${p.name}.zip") }) { Text("نسخة احتياطية") }
                             }
                         }
                     }
@@ -641,6 +674,9 @@ class MainActivity : ComponentActivity() {
                 edit { it.copy(videoVolume = VIDEO_VOLUMES[n]) }
             }
         }
+        var adjusting by rememberSaveable { mutableStateOf(false) }
+        TextButton({ adjusting = !adjusting }) { Text(if (adjusting) "▲ اقفل الألوان والاتجاه" else "🎨 الألوان والاتجاه والسرعة") }
+        if (adjusting) AdjustTools(scene, edit)
         if (scene.audio.isEmpty() && scene.video.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("المدة")
             TextButton({ edit { it.copy(seconds = (it.seconds - 1).coerceAtLeast(1)) } }, enabled = !busy) { Text("−") }

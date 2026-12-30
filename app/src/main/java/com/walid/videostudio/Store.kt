@@ -11,6 +11,9 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 class Store(private val context: Context) {
     private val file = AtomicFile(File(context.filesDir, "projects.json"))
@@ -31,9 +34,16 @@ class Store(private val context: Context) {
         if (!file.baseFile.exists()) return emptyList()
         return runCatching {
             val array = JSONArray(String(file.readFully()))
-            List(array.length()) { i ->
-                val p = array.getJSONObject(i)
-                val scenes = p.getJSONArray("scenes")
+            List(array.length()) { i -> projectFrom(array.getJSONObject(i)) }
+        }.getOrElse {
+            // Keep the unreadable file instead of overwriting it on the next save.
+            file.baseFile.copyTo(File(context.filesDir, "projects.bad.json"), overwrite = true)
+            emptyList()
+        }
+    }
+
+    private fun projectFrom(p: JSONObject): Project {
+        val scenes = p.getJSONArray("scenes")
                 Project(p.getString("id"), p.getString("name"), List(scenes.length()) { j ->
                     val s = scenes.getJSONObject(j)
                     Scene(s.getString("id"), s.getString("image"), s.getString("text"), s.getInt("seconds"),
@@ -45,7 +55,8 @@ class Store(private val context: Context) {
                             Key(it.getDouble("at").toFloat(), it.getDouble("zoom").toFloat(), it.getDouble("x").toFloat(),
                                 it.getDouble("y").toFloat(), it.getDouble("rot").toFloat())
                         }, s.optString("video"), s.optLong("videoStartMs"), s.optLong("videoMs"), s.optLong("videoSourceMs"),
-                        s.optInt("videoVolume", 100))
+                        s.optInt("videoVolume", 100), s.optInt("brightness"), s.optInt("contrast", 100),
+                        s.optInt("saturation", 100), s.optBoolean("flip"), s.optInt("turn"), s.optInt("speed", 100))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
                     p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"),
@@ -59,22 +70,10 @@ class Store(private val context: Context) {
                             it.getLong("sourceMs"), it.optLong("trimMs"), it.optInt("volume", 100),
                             it.optLong("fadeInMs"), it.optLong("fadeOutMs"))
                     }, p.optInt("font"), p.optString("fontFile"))
-            }
-        }.getOrElse {
-            // Keep the unreadable file instead of overwriting it on the next save.
-            file.baseFile.copyTo(File(context.filesDir, "projects.bad.json"), overwrite = true)
-            emptyList()
-        }
     }
 
-    fun save(projects: List<Project>) {
-        io.execute { write(projects) }
-    }
-
-    private fun write(projects: List<Project>) {
-        val array = JSONArray()
-        projects.forEach { p ->
-            val scenes = JSONArray()
+    private fun json(p: Project): JSONObject {
+        val scenes = JSONArray()
             p.scenes.forEach {
                 scenes.put(JSONObject().put("id", it.id).put("image", it.image).put("text", it.text).put("seconds", it.seconds)
                     .put("title", it.title).put("audio", it.audio).put("audioMs", it.audioMs)
@@ -83,6 +82,8 @@ class Store(private val context: Context) {
                     .put("audioStartMs", it.audioStartMs).put("titleTime", it.titleTime).put("sfx", it.sfx)
                     .put("video", it.video).put("videoStartMs", it.videoStartMs).put("videoMs", it.videoMs)
                     .put("videoSourceMs", it.videoSourceMs).put("videoVolume", it.videoVolume)
+                    .put("brightness", it.brightness).put("contrast", it.contrast).put("saturation", it.saturation)
+                    .put("flip", it.flip).put("turn", it.turn).put("speed", it.speed)
                     .put("keys", JSONArray().apply {
                         it.keys.forEach { k ->
                             put(JSONObject().put("at", k.at.toDouble()).put("zoom", k.zoom.toDouble()).put("x", k.x.toDouble())
@@ -90,7 +91,7 @@ class Store(private val context: Context) {
                         }
                     }))
             }
-            array.put(JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
+        return JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)
                 .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox).put("effects", p.effects).put("font", p.font).put("fontFile", p.fontFile)
                 .put("texts", JSONArray().apply {
@@ -106,8 +107,75 @@ class Store(private val context: Context) {
                             .put("durationMs", it.durationMs).put("sourceMs", it.sourceMs).put("trimMs", it.trimMs)
                             .put("volume", it.volume).put("fadeInMs", it.fadeInMs).put("fadeOutMs", it.fadeOutMs))
                     }
-                }))
+                })
+    }
+
+    private fun Project.files(): List<String> =
+        (scenes.flatMap { listOf(it.image, it.audio, it.video) } + music + fontFile + clips.map { it.path })
+            .filter { it.isNotEmpty() }.distinct()
+
+    private fun Project.withFiles(map: (String) -> String): Project {
+        fun path(p: String) = if (p.isEmpty()) p else map(p)
+        return copy(scenes = scenes.map { it.copy(image = path(it.image), audio = path(it.audio), video = path(it.video)) },
+            music = path(music), fontFile = path(fontFile), clips = clips.map { it.copy(path = path(it.path)) })
+    }
+
+    /** Writes the project and every file it uses into one zip. */
+    fun backup(project: Project, uri: Uri) {
+        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { raw ->
+            ZipOutputStream(raw.buffered()).use { zip ->
+                val names = project.files().withIndex().associate { (i, path) ->
+                    path to "${File(path).parentFile!!.name}/$i"
+                }
+                zip.putNextEntry(ZipEntry("project.json"))
+                zip.write(json(project.withFiles { names.getValue(it) }).toString().toByteArray())
+                zip.closeEntry()
+                names.forEach { (path, name) ->
+                    zip.putNextEntry(ZipEntry(name))
+                    File(path).inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
         }
+    }
+
+    /** Reads a backup into a new project. File names inside the zip are never used as paths on the phone. */
+    fun restore(uri: Uri): Project {
+        val folders = listOf(images, sounds, videos, fonts).associateBy { it.name }
+        val copied = mutableMapOf<String, File>()
+        var saved: Project? = null
+        try {
+            checkNotNull(context.contentResolver.openInputStream(uri)).use { raw ->
+                ZipInputStream(raw.buffered()).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (entry.name == "project.json") {
+                            saved = projectFrom(JSONObject(String(zip.readBytes())))
+                        } else {
+                            val folder = folders[entry.name.substringBefore('/')] ?: continue
+                            val extension = if (folder == images) ".jpg" else ""
+                            val target = File(folder, UUID.randomUUID().toString() + extension)
+                            copied[entry.name] = target
+                            target.outputStream().use { zip.copyTo(it) }
+                        }
+                    }
+                }
+            }
+            return checkNotNull(saved).withFiles { checkNotNull(copied[it]).absolutePath }
+                .copy(id = UUID.randomUUID().toString())
+        } catch (e: Exception) {
+            copied.values.forEach { it.delete() }
+            throw e
+        }
+    }
+
+    fun save(projects: List<Project>) {
+        io.execute { write(projects) }
+    }
+
+    private fun write(projects: List<Project>) {
+        val array = JSONArray()
+        projects.forEach { array.put(json(it)) }
         val out = file.startWrite()
         try {
             out.write(array.toString().toByteArray())

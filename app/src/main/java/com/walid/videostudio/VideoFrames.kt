@@ -34,8 +34,9 @@ fun LiveVideo(scene: Scene, project: Project, shot: Shot, localMs: () -> Long) {
         var frames: VideoFrames? = null
         try {
             frames = withContext(Dispatchers.IO) { VideoFrames(scene.video) }
-            snapshotFlow { current.videoStartMs + time() }.conflate().collect { at ->
-                shot.live = withContext(Dispatchers.IO) { frameBitmap(frames.at(at), project) }
+            snapshotFlow { current to time() }.conflate().collect { (now, local) ->
+                val at = now.videoStartMs + local * now.speed / 100
+                shot.live = withContext(Dispatchers.IO) { frameBitmap(frames.at(at), project, now) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
