@@ -177,7 +177,8 @@ private fun hasClipSound(scene: Scene): Boolean {
 }
 
 /** Voice clips at their scene's start, music looped underneath. Null when there is no sound. */
-fun buildSoundtrack(context: Context, project: Project): File? {
+/** `name` keeps an export's file apart from the one the preview writes. */
+fun buildSoundtrack(context: Context, project: Project, name: String = "soundtrack.wav"): File? {
     if (project.music.isEmpty() && project.clips.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 || hasClipSound(it) }) return null
     val perFrame = SAMPLE_RATE / FPS // exact, so sound and picture cannot drift apart
     val pairs = project.scenes.sumOf { it.frames } * perFrame
@@ -226,7 +227,7 @@ fun buildSoundtrack(context: Context, project: Project): File? {
         for (i in part.indices) part[i] = (part[i] * clip.fadeAt((i / 2) * 1000f / SAMPLE_RATE)).toInt().toShort()
         mixInto(mix, part, at * 2, clip.volume / 100f)
     }
-    return File(context.cacheDir, "soundtrack.wav").also { writeWav(it, mix) }
+    return File(context.cacheDir, name).also { writeWav(it, mix) }
 }
 
 /** Short effects generated on the phone, so there are no files or licences. Stereo, interleaved. */

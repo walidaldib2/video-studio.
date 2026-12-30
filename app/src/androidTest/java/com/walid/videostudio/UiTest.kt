@@ -169,4 +169,37 @@ class UiTest {
         compose.waitForIdle()
         assertEquals(2, store.load().size)
     }
+
+    /** The export must finish while the app is not on screen. */
+    @Test fun exportsInTheBackground() {
+        seed()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("تجربة —", substring = true, useUnmergedTree = true).performClick()
+        compose.onNodeWithText("تصدير الفيديو", substring = true).performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue(ExportJob.state.running)
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        instrumentation.uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").close()
+        val deadline = System.currentTimeMillis() + 180_000
+        var state = ExportJob.state
+        while (state.running && System.currentTimeMillis() < deadline) {
+            Thread.sleep(500)
+            instrumentation.runOnMainSync { state = ExportJob.state }
+        }
+        org.junit.Assert.assertNotNull("${state.running} ${state.progress} ${state.message}", state.saved)
+    }
+
+    @Test fun cancelsExport() {
+        val store = seed()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        ActivityScenario.launch(MainActivity::class.java)
+        val long = store.load().single().let { p -> p.copy(scenes = p.scenes.map { it.copy(seconds = 30) }) }
+        instrumentation.runOnMainSync { ExportJob.start(context, long) }
+        Thread.sleep(1500)
+        instrumentation.runOnMainSync { ExportJob.cancel(context) }
+        compose.waitUntil(10_000) { !ExportJob.state.running }
+        org.junit.Assert.assertNull(ExportJob.state.saved)
+        assertEquals("التصدير اتلغى", ExportJob.state.message)
+    }
 }
