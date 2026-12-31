@@ -223,4 +223,17 @@ class UiTest {
         compose.waitForIdle()
         assertEquals(listOf(CIRCLE, CIRCLE), store.load().single().scenes.map { it.transition })
     }
+
+    @Test fun makesDrawnVideoFromScript() {
+        val store = seed()
+        ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("فيديو رسم متحرك من سكريبت").performClick()
+        compose.onNodeWithText("الصق السكريبت هنا").performTextInput("مرتبك قليل؟ كلم المدير.")
+        compose.onNodeWithText("اعمل الفيديو").performClick()
+        compose.waitUntil(15_000) { store.load().size == 2 }
+        val made = store.load().last()
+        assertEquals(2, made.scenes.size)
+        assertEquals(true, made.scenes.all { it.cartoon })
+        compose.onNodeWithText("+ صور").assertExists()
+    }
 }

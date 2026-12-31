@@ -221,4 +221,33 @@ class ModelTest {
         org.junit.Assert.assertEquals(listOf("b"), scenes.without(ids).map { it.id })
         org.junit.Assert.assertEquals(3, scenes.without(setOf("a", "b", "c")).size)
     }
+
+    @Test fun readsDrawnScript() {
+        val scenes = parseCartoon("""**مشهد 1**
+التعليق: ليه مديرك مش شايف شغلك؟
+اللافتة: المدير
+الرسمة: ميزان
+الشخصيات: 2
+الإحساس: زعلان
+مشهد 2
+التعليق: الترقية مش بالوقت
+اللافتة: لا
+""")
+        assertEquals(2, scenes.size)
+        assertEquals(CartoonScene("ليه مديرك مش شايف شغلك؟", "المدير", "ميزان", 2, "زعلان"), scenes[0])
+        assertEquals("سهم طالع", scenes[1].icon)
+        assertEquals("", scenes[1].labels)
+        assertEquals(1, scenes[1].people)
+    }
+
+    @Test fun plainTalkBecomesScenes() {
+        val scenes = parseCartoon("مرتبك قليل؟ كلم المدير. وخلاص!")
+        assertEquals(3, scenes.size)
+        assertEquals("فلوس", scenes[0].icon)
+        assertEquals("عين", scenes[1].icon)
+        val made = cartoonScenes(scenes, "stage", "صفحتي") { "x" }
+        assertEquals(4, made.size)
+        assertEquals(END_ICON, made.last().icon)
+        assertEquals(2, readingSeconds("وخلاص"))
+    }
 }

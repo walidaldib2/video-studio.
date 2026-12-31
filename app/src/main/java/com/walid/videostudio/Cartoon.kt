@@ -1,0 +1,368 @@
+package com.walid.videostudio
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.RectF
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val GOLD = Color.rgb(232, 190, 80)
+
+/**
+ * The drawn layer of a cartoon scene: page name, drawing that draws itself, popping labels,
+ * word-by-word talk and stick people. Laid out on a 576 x 1024 board, centred in the frame.
+ */
+class Cartoon(private val scene: Scene, private val project: Project) {
+    private val buffers = arrayOfNulls<Bitmap>(2)
+    private var next = 0
+    private var shown = -1
+    private val face = typefaceFor(project.font, project.fontFile)
+    private val words = scene.text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textAlign = Paint.Align.CENTER }
+
+    fun at(progress: Float): Bitmap {
+        val frame = (progress.coerceIn(0f, 1f) * scene.frames).toInt()
+        if (frame == shown) return buffers[next]!!
+        shown = frame
+        next = 1 - next
+        val bitmap = buffers[next]
+            ?: Bitmap.createBitmap(project.width, project.height, Bitmap.Config.ARGB_8888).also { buffers[next] = it }
+        bitmap.eraseColor(0)
+        val canvas = Canvas(bitmap)
+        val k = minOf(project.width / 576f, project.height / 1024f)
+        canvas.translate((project.width - 576 * k) / 2, (project.height - 1024 * k) / 2)
+        canvas.scale(k, k)
+        val ms = frame * 1000f / FPS
+        if (scene.icon == END_ICON) ending(canvas, ms) else scene(canvas, ms)
+        return bitmap
+    }
+
+    private fun scene(canvas: Canvas, ms: Float) {
+        if (project.brand.isNotBlank()) text(canvas, project.brand, 288f, 125f, 26f, GOLD, 210)
+        sunburst(canvas, 288f, 330f, ms)
+        drawing(canvas, ms)
+        labels(canvas, ms)
+        talk(canvas, ms)
+        stroke(GOLD, 2f, 90)
+        canvas.drawLine(35f, 880f, 540f, 880f, stroke(Color.WHITE, 4f, 200))
+        if (scene.people == 2) {
+            person(canvas, 440f, -1, scene.mood, ms, true)
+            person(canvas, 140f, 1, if (scene.mood == "سعيد") "سعيد" else "عادي", ms, false)
+        } else person(canvas, 288f, -1, scene.mood, ms, true)
+    }
+
+    private fun ending(canvas: Canvas, ms: Float) {
+        // A graduation cap above the page name.
+        val cap = Path().apply {
+            moveTo(238f, 205f); lineTo(288f, 182f); lineTo(338f, 205f); lineTo(288f, 228f); close()
+            moveTo(258f, 216f); lineTo(258f, 244f); quadTo(288f, 262f, 318f, 244f); lineTo(318f, 216f)
+            moveTo(338f, 205f); lineTo(338f, 246f)
+        }
+        trace(canvas, cap, ms / 800f, stroke(GOLD, 5f))
+        pop(canvas, 288f, 330f, 0f, (ms - 200) / 350f) { text(canvas, project.brand, 0f, 25f, 72f, GOLD, width = 500f) }
+        trace(canvas, Path().apply { moveTo(168f, 385f); lineTo(408f, 385f) }, (ms - 500) / 500f, stroke(GOLD, 4f))
+        text(canvas, scene.title, 288f, 440f, 30f, Color.WHITE, alpha((ms - 700) / 400f), width = 500f)
+        pop(canvas, 288f, 515f, -2f, (ms - 900) / 350f) { pill(canvas, "تابعنا", 30f, filled = true) }
+        pop(canvas, 288f, 600f, 2f, (ms - 1200) / 350f) { pill(canvas, "ابعته لحد محتاج يسمعه +", 26f, filled = false) }
+        canvas.save()
+        canvas.translate(170f, 730f)
+        canvas.scale(0.55f, 0.55f)
+        trace(canvas, clock(ms), (ms - 1000) / 700f, stroke(GOLD, 8f))
+        canvas.restore()
+        canvas.drawLine(35f, 880f, 540f, 880f, stroke(Color.WHITE, 4f, 200))
+        person(canvas, 420f, -1, "بيشاور", ms, false)
+    }
+
+    private fun alpha(k: Float) = (255 * k.coerceIn(0f, 1f)).toInt()
+
+    private fun stroke(color: Int, width: Float, opacity: Int = 255) = line.also {
+        it.color = color
+        it.alpha = opacity
+        it.strokeWidth = width
+    }
+
+    private fun text(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, opacity: Int = 255, width: Float = 520f) {
+        if (value.isBlank() || opacity <= 0) return
+        ink.style = Paint.Style.FILL
+        ink.color = color
+        ink.alpha = opacity
+        ink.textSize = size
+        val wide = ink.measureText(value)
+        if (wide > width) ink.textSize = size * width / wide
+        canvas.drawText(value, x, y, ink)
+    }
+
+    /** Draws only the first part (0..1) of a path, so it looks hand drawn. */
+    private fun trace(canvas: Canvas, path: Path, part: Float, paint: Paint) {
+        if (part <= 0f) return
+        if (part >= 1f) { canvas.drawPath(path, paint); return }
+        val measure = PathMeasure(path, false)
+        var total = 0f
+        do total += measure.length while (measure.nextContour())
+        var left = total * ease(part)
+        measure.setPath(path, false)
+        val piece = Path()
+        do {
+            if (left <= 0f) break
+            measure.getSegment(0f, minOf(left, measure.length), piece, true)
+            left -= measure.length
+        } while (measure.nextContour())
+        canvas.drawPath(piece, paint)
+    }
+
+    /** Appears with a small overshoot. */
+    private fun pop(canvas: Canvas, x: Float, y: Float, tilt: Float, k: Float, draw: () -> Unit) {
+        if (k <= 0f) return
+        val t = minOf(k, 1f) - 1f
+        val size = 1f + 2.7f * t * t * t + 1.7f * t * t
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(tilt)
+        canvas.scale(size, size)
+        draw()
+        canvas.restore()
+    }
+
+    private fun pill(canvas: Canvas, value: String, size: Float, filled: Boolean) {
+        ink.textSize = size
+        val half = minOf(ink.measureText(value), 420f) / 2 + 24
+        val box = RectF(-half, -size * 0.95f, half, size * 0.95f)
+        ink.style = Paint.Style.FILL
+        ink.color = if (filled) GOLD else Color.rgb(24, 20, 10)
+        ink.alpha = if (filled) 255 else 220
+        canvas.drawRoundRect(box, size, size, ink)
+        canvas.drawRoundRect(box, size, size, stroke(GOLD, 3f))
+        text(canvas, value, 0f, size * 0.35f, size, if (filled) Color.rgb(35, 26, 0) else Color.WHITE, width = 420f)
+    }
+
+    private fun labels(canvas: Canvas, ms: Float) {
+        val labels = scene.labels.split("|", "،", "/").map { it.trim() }.filter { it.isNotEmpty() }.take(2)
+        labels.forEachIndexed { i, label ->
+            val x = if (labels.size == 1) 288f else if (i == 0) 400f else 176f
+            pop(canvas, x, 185f + 30f * i, if (i == 0) -6f else 6f, (ms - 300 - 600 * i) / 350f) {
+                pill(canvas, label, 28f, filled = false)
+            }
+        }
+    }
+
+    private fun sunburst(canvas: Canvas, x: Float, y: Float, ms: Float) {
+        val paint = stroke(GOLD, 2f, 35)
+        for (i in 0 until 24) {
+            val a = i * PI / 12 + ms / 9000.0
+            val dx = cos(a).toFloat()
+            val dy = sin(a).toFloat()
+            canvas.drawLine(x + dx * 118, y + dy * 118, x + dx * (if (i % 2 == 0) 170 else 145), y + dy * (if (i % 2 == 0) 170 else 145), paint)
+        }
+    }
+
+    private fun drawing(canvas: Canvas, ms: Float) {
+        if (scene.icon.isEmpty()) return
+        val part = (ms - 100) / 900f
+        canvas.save()
+        canvas.translate(288f, 330f + 4f * sin(ms / 420f))
+        if (scene.icon == "سؤال" || scene.icon.any(Char::isDigit)) {
+            val value = if (scene.icon == "سؤال") "؟" else scene.icon
+            ink.textSize = if (value.length <= 2) 190f else 100f
+            val path = Path()
+            ink.getTextPath(value, 0, value.length, 0f, ink.textSize * 0.35f, path)
+            trace(canvas, path, part, stroke(GOLD, 5f))
+            ink.style = Paint.Style.FILL
+            ink.color = GOLD
+            ink.alpha = alpha((part - 1f) * 3)
+            if (ink.alpha > 0) canvas.drawPath(path, ink)
+        } else trace(canvas, icon(scene.icon, ms), part, stroke(GOLD, 6f))
+        canvas.restore()
+    }
+
+    /** Line drawings on a -100..100 square. */
+    private fun icon(name: String, ms: Float): Path {
+        val p = Path()
+        fun poly(vararg v: Float) {
+            p.moveTo(v[0], v[1])
+            for (i in 2 until v.size step 2) p.lineTo(v[i], v[i + 1])
+        }
+        fun circle(x: Float, y: Float, r: Float) = p.addCircle(x, y, r, Path.Direction.CW)
+        fun axes() = poly(-90f, -90f, -90f, 90f, 90f, 90f)
+        when (name) {
+            "سهم طالع" -> { axes(); poly(-72f, 60f, -35f, 15f, -2f, 38f, 75f, -62f); poly(42f, -62f, 75f, -62f, 75f, -28f) }
+            "سهم واقف" -> { axes(); poly(-70f, 20f, -30f, 8f, 10f, 26f, 75f, 18f); poly(52f, -4f, 76f, 18f, 52f, 40f) }
+            "أعمدة" -> {
+                poly(-92f, 85f, 92f, 85f)
+                for (i in 0..3) p.addRect(-78f + i * 42, 45f - i * 32, -50f + i * 42, 85f, Path.Direction.CW)
+                poly(-70f, 15f, -20f, -25f, 15f, -20f, 70f, -82f)
+            }
+            "ميزان" -> {
+                val tilt = 14f * sin(ms / 500f)
+                poly(0f, -80f, 0f, 80f); poly(-45f, 80f, 45f, 80f); circle(0f, -84f, 7f)
+                poly(-68f, -55f + tilt, 68f, -55f - tilt)
+                for (side in intArrayOf(-1, 1)) {
+                    val x = 68f * side
+                    val y = -55f - tilt * side
+                    poly(x - 30, y + 62, x, y, x + 30, y + 62)
+                    p.moveTo(x - 32, y + 62); p.quadTo(x, y + 96, x + 32, y + 62); p.lineTo(x - 32, y + 62)
+                }
+            }
+            "تقويم" -> {
+                p.addRoundRect(RectF(-82f, -68f, 82f, 88f), 14f, 14f, Path.Direction.CW)
+                poly(-82f, -30f, 82f, -30f); poly(-44f, -88f, -44f, -52f); poly(44f, -88f, 44f, -52f)
+                for (row in 0..2) for (col in 0..3) circle(-54f + col * 36, -4f + row * 30, 4f)
+                circle(18f, 26f, 17f)
+            }
+            "عين" -> {
+                p.moveTo(-95f, 0f); p.quadTo(0f, -92f, 95f, 0f); p.quadTo(0f, 92f, -95f, 0f)
+                val look = 8f * sin(ms / 600f)
+                circle(look, 0f, 32f); circle(look, 0f, 12f)
+            }
+            "ساعة" -> return clock(ms)
+            "قلب" -> {
+                p.moveTo(0f, 80f)
+                p.cubicTo(-120f, 0f, -75f, -95f, 0f, -38f)
+                p.cubicTo(75f, -95f, 120f, 0f, 0f, 80f)
+            }
+            "صح" -> { circle(0f, 0f, 88f); poly(-42f, 2f, -12f, 34f, 46f, -30f) }
+            "غلط" -> { circle(0f, 0f, 88f); poly(-35f, -35f, 35f, 35f); poly(35f, -35f, -35f, 35f) }
+            "لمبة" -> {
+                p.moveTo(-24f, 45f); p.cubicTo(-90f, 0f, -55f, -75f, 0f, -75f); p.cubicTo(55f, -75f, 90f, 0f, 24f, 45f); p.close()
+                poly(-22f, 60f, 22f, 60f); poly(-18f, 75f, 18f, 75f); poly(-12f, 10f, 0f, -15f, 12f, 10f)
+                poly(0f, -98f, 0f, -88f); poly(-82f, -62f, -68f, -52f); poly(82f, -62f, 68f, -52f)
+            }
+            "فلوس" -> {
+                p.addRoundRect(RectF(-95f, -75f, 75f, 15f), 10f, 10f, Path.Direction.CW)
+                circle(-10f, -30f, 24f)
+                for (i in 0..2) p.addOval(RectF(10f, 70f - i * 22, 90f, 92f - i * 22), Path.Direction.CW)
+            }
+            "ورقة" -> {
+                poly(-65f, -90f, 30f, -90f, 68f, -52f, 68f, 90f, -65f, 90f, -65f, -90f); poly(30f, -90f, 30f, -52f, 68f, -52f)
+                for (i in 0..3) poly(-40f, -22f + i * 28, 42f, -22f + i * 28)
+            }
+            else -> {
+                for (i in 0..10) {
+                    val r = if (i % 2 == 0) 92f else 40f
+                    val a = i * PI / 5 - PI / 2
+                    val x = (r * cos(a)).toFloat()
+                    val y = (r * sin(a)).toFloat()
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+            }
+        }
+        return p
+    }
+
+    private fun clock(ms: Float) = Path().apply {
+        addCircle(0f, 0f, 88f, Path.Direction.CW)
+        for (i in 0 until 4) {
+            val a = i * PI / 2
+            moveTo((74 * cos(a)).toFloat(), (74 * sin(a)).toFloat())
+            lineTo((86 * cos(a)).toFloat(), (86 * sin(a)).toFloat())
+        }
+        val a = ms / 700.0 - PI / 2
+        moveTo((62 * cos(a)).toFloat(), (62 * sin(a)).toFloat())
+        lineTo(0f, 0f)
+        lineTo(34f, 12f)
+    }
+
+    /** How long the sentence is being said. */
+    private val speechMs get() = maxOf(400f, scene.durationMs - 250f)
+
+    /** Two lines at a time; the word being said is gold and underlined, the ones to come are dim. */
+    private fun talk(canvas: Canvas, ms: Float) {
+        if (words.isEmpty()) return
+        val current = wordAt(words, ms / speechMs)
+        ink.textSize = 38f
+        ink.style = Paint.Style.FILL
+        val space = 11f
+        val lines = mutableListOf(mutableListOf<Int>())
+        var used = 0f
+        words.forEachIndexed { i, w ->
+            val wide = ink.measureText(w)
+            if (lines.last().isNotEmpty() && used + space + wide > 500f) { lines.add(mutableListOf()); used = 0f }
+            used += wide + if (lines.last().isEmpty()) 0f else space
+            lines.last().add(i)
+        }
+        val page = lines.indexOfFirst { current in it } / 2
+        lines.drop(page * 2).take(2).forEachIndexed { row, ids ->
+            ink.textSize = 38f
+            val wide = ids.sumOf { ink.measureText(words[it]).toDouble() }.toFloat() + space * (ids.size - 1)
+            val y = 570f + row * 56
+            // Arabic reads from the right.
+            var right = 288f + wide / 2
+            ids.forEach { i ->
+                ink.textSize = 38f
+                val w = ink.measureText(words[i])
+                val x = right - w / 2
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = 6f
+                ink.color = Color.BLACK
+                ink.alpha = 170
+                canvas.drawText(words[i], x, y, ink)
+                val color = if (i == current) GOLD else Color.WHITE
+                text(canvas, words[i], x, y, 38f, color, if (i > current) 95 else 255)
+                if (i == current) canvas.drawLine(x - w / 2, y + 14, x + w / 2, y + 14, stroke(GOLD, 4f))
+                right -= w + space
+            }
+        }
+    }
+
+    /** A stick person standing on the ground; `side` is where it looks (-1 left, 1 right). */
+    private fun person(canvas: Canvas, x: Float, side: Int, mood: String, ms: Float, speaks: Boolean) {
+        val white = stroke(Color.WHITE, 7f)
+        val sway = sin(ms / 380f + x)
+        val bob = 3f * sway
+        val sad = mood == "زعلان"
+        val neck = 764f + bob + if (sad) 6f else 0f
+        val hip = 825f + bob * 0.4f
+        val headX = x + side * (if (sad) 8f else 2f)
+        val headY = neck - 31 + if (sad) 4f else 0f
+        canvas.drawLine(x, hip, x - 22, 877f, white)
+        canvas.drawLine(x, hip, x + 22, 877f, white)
+        canvas.drawLine(x, neck, x, hip, white)
+        canvas.drawCircle(headX, headY, 31f, white)
+
+        fun arm(dir: Int, elbowX: Float, elbowY: Float, handX: Float, handY: Float) {
+            val shoulder = neck + 12
+            canvas.drawLine(x, shoulder, x + dir * elbowX, shoulder + elbowY, white)
+            canvas.drawLine(x + dir * elbowX, shoulder + elbowY, x + dir * handX, shoulder + handY, white)
+        }
+        val rest = { dir: Int -> arm(dir, 22f, 26f + sway, 30f + 2 * sway, 52f) }
+        when (mood) {
+            "سعيد" -> { arm(1, 30f, -4f, 40f + 6 * sin(ms / 130f), -36f); arm(-1, 30f, -4f, 40f - 6 * sin(ms / 130f), -36f) }
+            "زعلان" -> { arm(1, 12f, 30f, 14f, 60f); arm(-1, 12f, 30f, 14f, 60f) }
+            "محتار" -> { arm(side, 36f, 8f, 27f, -34f + 3 * sway); rest(-side) }
+            "بيشاور" -> { arm(side, 34f, 6f, 68f, -16f + 7 * sin(ms / 250f)); rest(-side) }
+            else -> { rest(1); rest(-1) }
+        }
+
+        // The face: it blinks, shows the mood and moves its mouth while talking.
+        ink.style = Paint.Style.FILL
+        ink.color = Color.WHITE
+        val eyes = headY - 6
+        val blink = (ms + x * 7) % 2600 < 120
+        for (dx in intArrayOf(-10, 10)) {
+            val ex = headX + dx + side * 4
+            if (blink) canvas.drawLine(ex - 4, eyes, ex + 4, eyes, stroke(Color.WHITE, 3f))
+            else canvas.drawCircle(ex, eyes, 3.6f, ink)
+            if (sad) canvas.drawLine(ex - 5, eyes - if (dx < 0) 7f else 12f, ex + 5, eyes - if (dx < 0) 12f else 7f, stroke(Color.WHITE, 3f))
+        }
+        val mx = headX + side * 4
+        val my = headY + 12
+        val mouth = stroke(Color.WHITE, 3.5f)
+        if (speaks && words.isNotEmpty() && ms < speechMs && (ms / 130).toInt() % 2 == 0) {
+            canvas.drawOval(mx - 7, my - 5, mx + 7, my + 6, ink)
+        } else when (mood) {
+            "سعيد", "بيشاور" -> canvas.drawArc(mx - 11, my - 12, mx + 11, my + 6, 25f, 130f, false, mouth)
+            "زعلان" -> canvas.drawArc(mx - 11, my - 1, mx + 11, my + 17, 205f, 130f, false, mouth)
+            else -> canvas.drawLine(mx - 8, my + 1, mx + 8, my - 2, mouth)
+        }
+    }
+}

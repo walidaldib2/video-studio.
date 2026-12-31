@@ -471,4 +471,32 @@ class ExportTest {
         for (ms in listOf(500L, 2500L)) assertTrue("gone at $ms", Color.red(frame(ms).getPixel(360, 640)) < 80)
         meta.release()
     }
+
+    /** A drawn video: gold drawing, white stick people and talk that moves word by word. */
+    @Test fun exportsDrawnScenes() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val parsed = parseCartoon("مشهد 1\nالتعليق: الترقية مش بتيجي لوحدها خالص\nاللافتة: ترقية\nالرسمة: سهم طالع\nالشخصيات: 2")
+        val empty = Project("c", "ci-cartoon", effects = 1, brand = "سهرة", hd = false)
+        var n = 0
+        val project = empty.copy(scenes = cartoonScenes(parsed, Store(context).newStage(empty.width, empty.height), "سهرة") { "${n++}" })
+        val meta = exportNow(context, project)
+        fun frame(us: Long) = meta.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        fun count(b: Bitmap, from: Int, to: Int, match: (Int) -> Boolean) =
+            (b.height * from / 100 until b.height * to / 100 step 2).sumOf { y -> (0 until b.width step 2).count { match(b.getPixel(it, y)) } }
+        val gold = { c: Int -> Color.red(c) > 170 && Color.green(c) > 130 && Color.blue(c) < 140 }
+        val white = { c: Int -> Color.red(c) > 190 && Color.green(c) > 190 && Color.blue(c) > 190 }
+        val early = frame(150_000)
+        val later = frame(1_800_000)
+        assertTrue("drawing grows ${count(early, 24, 40, gold)} ${count(later, 24, 40, gold)}",
+            count(later, 24, 40, gold) > count(early, 24, 40, gold) + 100)
+        assertTrue("people ${count(later, 72, 86, white)}", count(later, 72, 86, white) > 150)
+        assertTrue("talk", count(later, 51, 63, white) > 30)
+        assertTrue("frames move", difference(early, later) > 0.005f)
+        // The closing card has its gold name.
+        val end = frame(project.totalMs * 1000 - 500_000)
+        assertTrue("end card ${count(end, 25, 35, gold)}", count(end, 25, 35, gold) > 100)
+        meta.release()
+        // For looking at: the same frames are kept with the test files.
+        File(context.filesDir, "cartoon.png").outputStream().use { later.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

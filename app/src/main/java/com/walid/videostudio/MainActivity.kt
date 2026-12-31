@@ -105,6 +105,22 @@ class MainActivity : ComponentActivity() {
                 val p = Project(UUID.randomUUID().toString(), name, effects = 1)
                 update(projects + p)
                 openId = p.id
+            }, onCartoon = { brand, script ->
+                scope.launch {
+                    note = "بيرسم الفيديو..."
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val parsed = parseCartoon(script)
+                            check(parsed.isNotEmpty())
+                            val empty = Project(UUID.randomUUID().toString(), brand.ifEmpty { parsed.first().text.take(30) },
+                                effects = 1, brand = brand)
+                            empty.copy(scenes = cartoonScenes(parsed, store.newStage(empty.width, empty.height), brand) {
+                                UUID.randomUUID().toString()
+                            })
+                        }
+                    }.onSuccess { update(projects + it); openId = it.id; note = "" }
+                        .onFailure { note = "معرفتش أقرا السكريبت" }
+                }
             }, onRename = { id, name ->
                 update(projects.map { if (it.id == id) it.copy(name = name) else it })
             }, onDelete = { id -> update(projects.filterNot { it.id == id }) },
@@ -144,6 +160,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
+                            onCartoon: (String, String) -> Unit,
                             onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit,
                             onBackup: (Project, Uri) -> Unit, onRestore: (Uri) -> Unit, note: String) {
         var name by rememberSaveable { mutableStateOf("") }
@@ -172,8 +189,11 @@ class MainActivity : ComponentActivity() {
                 dismissButton = { TextButton({ renaming = null }) { Text("إلغاء") } }
             )
         }
+        var drawing by rememberSaveable { mutableStateOf(false) }
+        if (drawing) CartoonDialog(onDismiss = { drawing = false }) { brand, script -> drawing = false; onCartoon(brand, script) }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("VIDEO STUDIO", style = MaterialTheme.typography.headlineMedium)
+            Button({ drawing = true }, Modifier.fillMaxWidth().height(56.dp)) { Text("فيديو رسم متحرك من سكريبت") }
             OutlinedTextField(name, { name = it }, label = { Text("اسم المشروع الجديد") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { onCreate(name.trim()); name = "" }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                 Text("إنشاء مشروع")
@@ -613,11 +633,24 @@ class MainActivity : ComponentActivity() {
         onUp: () -> Unit, onDown: () -> Unit, onSplit: () -> Unit, onDuplicate: () -> Unit,
         onImage: () -> Unit, onAudio: () -> Unit, recording: Boolean, onRecord: () -> Unit, onDelete: () -> Unit
     ) {
+        if (scene.cartoon && scene.icon != END_ICON) {
+            OutlinedTextField(
+                scene.labels, { v -> edit { it.copy(labels = v) } },
+                label = { Text("اللافتة") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+            )
+            Text("الرسمة")
+            Choices(ICON_NAMES, ICON_NAMES.indexOf(scene.icon)) { n -> edit { it.copy(icon = ICON_NAMES[n]) } }
+            Text("الشخصيات")
+            Choices(listOf("واحد", "اتنين"), scene.people - 1) { n -> edit { it.copy(people = n + 1) } }
+            Text("الإحساس")
+            Choices(MOOD_NAMES, MOOD_NAMES.indexOf(scene.mood)) { n -> edit { it.copy(mood = MOOD_NAMES[n]) } }
+        }
         OutlinedTextField(
             scene.title, { v -> edit { it.copy(title = v) } },
-            label = { Text("العنوان الكبير") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
+            label = { Text(if (scene.cartoon) "جملة الختام" else "العنوان الكبير") },
+            enabled = !busy, modifier = Modifier.fillMaxWidth()
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!scene.cartoon) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!scene.yellow, { edit { it.copy(yellow = false) } }, { Text("أبيض") }, enabled = !busy)
             FilterChip(scene.yellow, { edit { it.copy(yellow = true) } }, { Text("أصفر") }, enabled = !busy)
         }
@@ -692,6 +725,28 @@ class MainActivity : ComponentActivity() {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { n, name -> FilterChip(selected == n, { pick(n) }, { Text(name) }) }
         }
+    }
+
+    @Composable
+    private fun CartoonDialog(onDismiss: () -> Unit, onMake: (String, String) -> Unit) {
+        var brand by rememberSaveable { mutableStateOf("") }
+        var script by rememberSaveable { mutableStateOf("") }
+        val clipboard = LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("فيديو رسم متحرك") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(brand, { brand = it }, label = { Text("اسم صفحتك") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(script, { script = it }, label = { Text("الصق السكريبت هنا") }, minLines = 5,
+                        maxLines = 8, modifier = Modifier.fillMaxWidth())
+                    TextButton({ clipboard.setText(AnnotatedString(CARTOON_PROMPT)) }) { Text("انسخ الطلب لـ ChatGPT") }
+                }
+            },
+            confirmButton = { Button({ onMake(brand.trim(), script) }, enabled = script.isNotBlank()) { Text("اعمل الفيديو") } },
+            dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+        )
     }
 
     @Composable

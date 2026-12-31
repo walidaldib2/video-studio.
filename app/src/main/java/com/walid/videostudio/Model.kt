@@ -16,7 +16,10 @@ data class Scene(
     val brightness: Int = 0, val contrast: Int = 100, val saturation: Int = 100,
     val flip: Boolean = false, val turn: Int = 0,
     /** Playing speed of a video clip in percent. */
-    val speed: Int = 100
+    val speed: Int = 100,
+    /** A drawn scene: the picture is only its stage, everything else is drawn. labels are split by "|". */
+    val cartoon: Boolean = false, val icon: String = "", val people: Int = 1, val mood: String = "",
+    val labels: String = ""
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {
@@ -35,7 +38,9 @@ data class Project(val id: String, val name: String, val scenes: List<Scene> = e
     val texts: List<TextItem> = emptyList(), val clips: List<Clip> = emptyList(),
     /** Font of the titles and subtitles; fontFile is a font the person added from the phone. */
     val font: Int = 0, val fontFile: String = "",
-    val overlays: List<Overlay> = emptyList()
+    val overlays: List<Overlay> = emptyList(),
+    /** Page name shown on drawn videos. */
+    val brand: String = ""
 ) {
     val totalMs: Long get() = scenes.sumOf { it.durationUs } / 1000
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3

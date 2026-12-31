@@ -56,7 +56,9 @@ class Store(private val context: Context) {
                                 it.getDouble("y").toFloat(), it.getDouble("rot").toFloat())
                         }, s.optString("video"), s.optLong("videoStartMs"), s.optLong("videoMs"), s.optLong("videoSourceMs"),
                         s.optInt("videoVolume", 100), s.optInt("brightness"), s.optInt("contrast", 100),
-                        s.optInt("saturation", 100), s.optBoolean("flip"), s.optInt("turn"), s.optInt("speed", 100))
+                        s.optInt("saturation", 100), s.optBoolean("flip"), s.optInt("turn"), s.optInt("speed", 100),
+                        s.optBoolean("cartoon"), s.optString("icon"), s.optInt("people", 1), s.optString("mood"),
+                        s.optString("labels"))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
                     p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"),
@@ -74,7 +76,7 @@ class Store(private val context: Context) {
                         Overlay(it.getString("id"), it.getString("image"), it.getLong("startMs"), it.getLong("durationMs"),
                             it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("width").toFloat(),
                             it.getDouble("opacity").toFloat(), it.getInt("anim"))
-                    })
+                    }, p.optString("brand"))
     }
 
     private fun json(p: Project): JSONObject {
@@ -89,6 +91,8 @@ class Store(private val context: Context) {
                     .put("videoSourceMs", it.videoSourceMs).put("videoVolume", it.videoVolume)
                     .put("brightness", it.brightness).put("contrast", it.contrast).put("saturation", it.saturation)
                     .put("flip", it.flip).put("turn", it.turn).put("speed", it.speed)
+                    .put("cartoon", it.cartoon).put("icon", it.icon).put("people", it.people).put("mood", it.mood)
+                    .put("labels", it.labels)
                     .put("keys", JSONArray().apply {
                         it.keys.forEach { k ->
                             put(JSONObject().put("at", k.at.toDouble()).put("zoom", k.zoom.toDouble()).put("x", k.x.toDouble())
@@ -96,7 +100,7 @@ class Store(private val context: Context) {
                         }
                     }))
             }
-        return JSONObject().put("id", p.id).put("name", p.name).put("scenes", scenes).put("music", p.music)
+        return JSONObject().put("id", p.id).put("brand", p.brand).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)
                 .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox).put("effects", p.effects).put("font", p.font).put("fontFile", p.fontFile)
                 .put("overlays", JSONArray().apply {
@@ -197,6 +201,21 @@ class Store(private val context: Context) {
             file.failWrite(out)
             throw e
         }
+    }
+
+    /** The dark stage behind drawn scenes: black at the top, olive gold in the middle. */
+    fun newStage(width: Int, height: Int): String {
+        val target = File(images, "${UUID.randomUUID()}.jpg")
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).drawPaint(android.graphics.Paint().apply {
+            isDither = true
+            shader = android.graphics.LinearGradient(0f, 0f, 0f, height.toFloat(),
+                intArrayOf(0xFF0B0A08.toInt(), 0xFF2E2710.toInt(), 0xFF4A3D17.toInt(), 0xFF17130A.toInt()),
+                floatArrayOf(0f, 0.3f, 0.52f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        })
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        bitmap.recycle()
+        return target.absolutePath
     }
 
     /** Draws a closing card as an ordinary scene picture. */

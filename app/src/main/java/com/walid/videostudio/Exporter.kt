@@ -94,7 +94,9 @@ class Captions(private val scene: Scene, private val project: Project) {
     private var bitmap: Bitmap? = null
     private var shownStep = -1
 
+    private var cartoon: Cartoon? = null
     fun at(progress: Float): Bitmap {
+        if (scene.cartoon) return (cartoon ?: Cartoon(scene, project).also { cartoon = it }).at(progress)
         val word = if (project.wordByWord && words.isNotEmpty()) wordAt(words, progress) else -1
         val showTitle = titleVisible(scene, progress)
         // The title fades and grows in over half a second, in ten steps.
@@ -364,7 +366,7 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             }
             add(CameraMove(scene, index, durationUs, project.width.toFloat() / project.height))
             val overlays = mutableListOf<TextureOverlay>()
-            if (scene.title.isNotBlank() || scene.text.isNotBlank()) {
+            if (scene.cartoon || scene.title.isNotBlank() || scene.text.isNotBlank()) {
                 overlays.add(CaptionOverlay(scene, project))
             }
             if (index > 0 && scene.transition >= DISSOLVE) {
