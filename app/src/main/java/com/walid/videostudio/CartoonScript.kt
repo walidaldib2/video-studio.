@@ -43,7 +43,8 @@ private val ICON_WORDS = listOf(
 /** A drawing that suits the words; scenes with no clue take turns. */
 fun iconFor(text: String, index: Int): String {
     val words = plain(text).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
-    val bare = words + words.map { it.removePrefix("و").removePrefix("ال") } + words.map { it.removePrefix("ال") }
+    val bare = words + words.map { it.removePrefix("و").removePrefix("ال") } + words.map { it.removePrefix("ال") } +
+        words.map { it.removeSuffix("ك") }
     return ICON_WORDS.firstOrNull { (_, keys) -> keys.split(" ").any { plain(it) in bare } }
         ?.let { (name, _) -> ICON_NAMES.first { plain(it) == plain(name) } }
         ?: listOf("لمبة", "نجمة", "عين", "ورقة")[index % 4]
