@@ -296,6 +296,7 @@ class MainActivity : ComponentActivity() {
         var endTitle by rememberSaveable { mutableStateOf("") }
         var endLine by rememberSaveable { mutableStateOf("تابعنا للمزيد") }
         var scripting by remember { mutableStateOf(false) }
+        var drawingHere by rememberSaveable { mutableStateOf(false) }
         var script by rememberSaveable { mutableStateOf("") }
         var expanded by rememberSaveable { mutableStateOf("") }
         val clipboard = LocalClipboardManager.current
@@ -399,6 +400,23 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = { TextButton({ settings = false }) { Text("تم") } }
         )
+        // An empty project has no pictures to give the script to, so the script draws the video.
+        if (drawingHere) CartoonDialog(onDismiss = { drawingHere = false }) { brand, text ->
+            drawingHere = false
+            scope.launch {
+                preparing = true
+                val made = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val parsed = parseCartoon(text)
+                        check(parsed.isNotEmpty())
+                        cartoonScenes(parsed, store.newStage(project.width, project.height), brand) { UUID.randomUUID().toString() }
+                    }.getOrNull()
+                }
+                if (made == null) message = "معرفتش أقرا السكريبت"
+                else change { it.copy(scenes = made, brand = brand, effects = 1) }
+                preparing = false
+            }
+        }
         if (scripting) AlertDialog(
             onDismissRequest = { scripting = false },
             title = { Text("سكريبت ChatGPT") },
@@ -569,7 +587,9 @@ class MainActivity : ComponentActivity() {
                     }
                     ToolRow {
                         Tool(Icons.Rounded.AutoAwesome, "قوالب", has) { templates = true }
-                        Tool(Icons.Rounded.Description, "سكريبت", has) { scripting = true }
+                        Tool(Icons.Rounded.Description, "سكريبت", !busy) {
+                            if (project.scenes.isEmpty()) drawingHere = true else scripting = true
+                        }
                         Tool(Icons.Rounded.Flag, "الختام", has) { ending = true }
                         Tool(Icons.Rounded.Settings, "إعدادات", !busy) { settings = true }
                     }

@@ -21,6 +21,28 @@ class UiTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** If a test hangs, the log shows what the screen thread was busy with. */
+    private var watch: Thread? = null
+
+    @org.junit.Before fun watchTheScreenThread() {
+        watch = Thread {
+            try {
+                Thread.sleep(90_000)
+                repeat(3) {
+                    val stack = android.os.Looper.getMainLooper().thread.stackTrace.joinToString("\n")
+                    android.util.Log.e("TestRunner", "BUSY\n$stack")
+                    Thread.sleep(700)
+                }
+            } catch (e: InterruptedException) {
+                // The test finished in time.
+            }
+        }.also { it.start() }
+    }
+
+    @org.junit.After fun stopWatching() {
+        watch?.interrupt()
+    }
+
     private fun seed(): Store {
         val store = Store(context)
         val source = File(context.cacheDir, "ui.png")
@@ -217,11 +239,23 @@ class UiTest {
     @Test fun changesAllScenesTogether() {
         val store = seed()
         openTimeline()
-        compose.onNodeWithText("☑ تحديد كذا مشهد").performScrollTo().performClick()
+        compose.onNodeWithText("تحديد كذا مشهد").performScrollTo().performClick()
         compose.onNodeWithText("الكل").performScrollTo().performClick()
         compose.onNodeWithText("دايرة").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(listOf(CIRCLE, CIRCLE), store.load().single().scenes.map { it.transition })
+    }
+
+    @Test fun scriptInEmptyProjectDrawsTheVideo() {
+        val store = Store(context)
+        store.save(listOf(Project("e", "فاضي")))
+        ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("فاضي", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("سكريبت").performClick()
+        compose.onNodeWithText("الصق السكريبت هنا").performTextInput("كلم المدير.")
+        compose.onNodeWithText("اعمل الفيديو").performClick()
+        compose.waitUntil(15_000) { store.load().single().scenes.isNotEmpty() }
+        assertEquals(true, store.load().single().scenes.single().cartoon)
     }
 
     @Test fun makesDrawnVideoFromScript() {

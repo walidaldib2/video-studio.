@@ -56,7 +56,7 @@ jobs:
         with:
           api-level: 30
           arch: x86_64
-          script: gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.timeout_msec=240000 && adb pull /sdcard/Movies/VideoStudio exported || { adb logcat -d -s TestRunner:I AndroidRuntime:E | tail -150; exit 1; }
+          script: gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.timeout_msec=240000 && adb pull /sdcard/Movies/VideoStudio exported || { adb logcat -d -s TestRunner:I AndroidRuntime:E | grep -A25 -E "BUSY|failed:" | head -250; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: test-video

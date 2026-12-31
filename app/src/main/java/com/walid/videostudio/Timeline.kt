@@ -120,11 +120,13 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
             TextButton(onClose) { Text("رجوع") }
             Button({ playing = true }) { IconLabel(Icons.Rounded.PlayArrow, "تشغيل") }
             Text("%.1f / %.1f ث".format(time / 1000f, total / 1000f), Modifier.weight(1f).padding(horizontal = 8.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            UndoButtons()
+            Spacer(Modifier.weight(1f))
             TextButton({ zoom = maxOf(24, zoom - 16) }) { Text("−") }
             TextButton({ zoom = minOf(136, zoom + 16) }) { Text("+") }
         }
-
-        UndoButtons()
 
         // Time runs left to right even though the app is right to left.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
