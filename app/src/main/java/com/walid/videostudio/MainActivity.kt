@@ -125,6 +125,20 @@ class MainActivity : ComponentActivity() {
                     }.onSuccess { update(projects + it); openId = it.id; note = "" }
                         .onFailure { note = "معرفتش أقرا السكريبت" }
                 }
+            }, onRace = { caption, boss, leader, brand ->
+                scope.launch {
+                    note = "بيرسم الفيديو..."
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val empty = Project(UUID.randomUUID().toString(), caption.ifBlank { "$leader و$boss" }, brand = brand)
+                            val tune = store.newTune().first
+                            empty.copy(music = tune, musicVolume = 75, scenes = raceScenes(
+                                store.newCurtain(empty.width, empty.height), caption, boss, leader, brand
+                            ) { UUID.randomUUID().toString() })
+                        }
+                    }.onSuccess { update(projects + it); openId = it.id; note = "" }
+                        .onFailure { note = "معرفتش أعمل الفيديو: اتأكد إن فيه مساحة" }
+                }
             }, onPictures = { uris, voice, brand, script ->
                 scope.launch {
                     note = "بيعمل الفيديو..."
@@ -186,6 +200,7 @@ class MainActivity : ComponentActivity() {
     private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
                             onCartoon: (String, String) -> Unit,
                             onPictures: (List<Uri>, Uri?, String, String) -> Unit,
+                            onRace: (String, String, String, String) -> Unit,
                             onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit,
                             onBackup: (Project, Uri) -> Unit, onRestore: (Uri) -> Unit, note: String) {
         var name by rememberSaveable { mutableStateOf("") }
@@ -218,6 +233,11 @@ class MainActivity : ComponentActivity() {
         if (drawing) CartoonDialog(onDismiss = { drawing = false }) { brand, script -> drawing = false; onCartoon(brand, script) }
         var creating by rememberSaveable { mutableStateOf(false) }
         var picturing by rememberSaveable { mutableStateOf(false) }
+        var racing by rememberSaveable { mutableStateOf(false) }
+        if (racing) RaceDialog(onDismiss = { racing = false }) { caption, boss, leader, brand ->
+            racing = false
+            onRace(caption, boss, leader, brand)
+        }
         if (picturing) PictureDialog(onDismiss = { picturing = false }) { uris, voice, brand, script ->
             picturing = false
             onPictures(uris, voice, brand, script)
@@ -242,8 +262,13 @@ class MainActivity : ComponentActivity() {
             Button({ picturing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
                 IconLabel(Icons.Rounded.AutoAwesome, "فيديو من صور وسكريبت")
             }
-            OutlinedButton({ creating = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-                IconLabel(Icons.Rounded.Add, "مشروع جديد")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ racing = true }, Modifier.weight(1f), shape = MaterialTheme.shapes.medium) {
+                    IconLabel(Icons.Rounded.DirectionsRun, "مدير ولا قائد")
+                }
+                OutlinedButton({ creating = true }, Modifier.weight(1f), shape = MaterialTheme.shapes.medium) {
+                    IconLabel(Icons.Rounded.Add, "مشروع جديد")
+                }
             }
             FilledTonalButton({ drawing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
                 IconLabel(Icons.Rounded.Draw, "فيديو رسم متحرك من سكريبت")
@@ -764,7 +789,13 @@ class MainActivity : ComponentActivity() {
         onUp: () -> Unit, onDown: () -> Unit, onSplit: () -> Unit, onDuplicate: () -> Unit,
         onImage: () -> Unit, onAudio: () -> Unit, recording: Boolean, onRecord: () -> Unit, onDelete: () -> Unit
     ) {
-        if (scene.cartoon && scene.icon != END_ICON) {
+        if (scene.icon.startsWith(RACE)) {
+            val names = scene.labels.split("|")
+            OutlinedTextField(names.getOrElse(0) { "" }, { v -> edit { it.copy(labels = "${v.replace("|", "")}|${names.getOrElse(1) { "" }}") } },
+                label = { Text("اسم اللي فوق") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(names.getOrElse(1) { "" }, { v -> edit { it.copy(labels = "${names.getOrElse(0) { "" }}|${v.replace("|", "")}") } },
+                label = { Text("اسم اللي تحت") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        } else if (scene.cartoon && scene.icon != END_ICON) {
             OutlinedTextField(
                 scene.labels, { v -> edit { it.copy(labels = v) } },
                 label = { Text("اللافتة") }, enabled = !busy, modifier = Modifier.fillMaxWidth()
@@ -778,7 +809,7 @@ class MainActivity : ComponentActivity() {
         }
         OutlinedTextField(
             scene.title, { v -> edit { it.copy(title = v) } },
-            label = { Text(if (scene.cartoon) "جملة الختام" else "العنوان الكبير") },
+            label = { Text(if (scene.icon.startsWith(RACE)) "الجملة اللي تحت" else if (scene.cartoon) "جملة الختام" else "العنوان الكبير") },
             enabled = !busy, modifier = Modifier.fillMaxWidth()
         )
         if (!scene.cartoon) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -889,6 +920,29 @@ class MainActivity : ComponentActivity() {
             confirmButton = {
                 Button({ onMake(images, voice, brand.trim(), script) }, enabled = images.isNotEmpty()) { Text("اعمل الفيديو") }
             },
+            dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+        )
+    }
+
+    @Composable
+    private fun RaceDialog(onDismiss: () -> Unit, onMake: (String, String, String, String) -> Unit) {
+        var caption by rememberSaveable { mutableStateOf("كن قائداً وليس مديراً") }
+        var boss by rememberSaveable { mutableStateOf("المدير") }
+        var leader by rememberSaveable { mutableStateOf("القائد") }
+        var brand by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("مدير ولا قائد") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("فيديو رسوم بيتعمل لوحده: نفس العقبات فوق وتحت، وكل واحد بيتصرف بطريقته.")
+                    OutlinedTextField(caption, { caption = it }, label = { Text("الجملة اللي تحت") })
+                    OutlinedTextField(boss, { boss = it }, label = { Text("اسم اللي فوق") }, singleLine = true)
+                    OutlinedTextField(leader, { leader = it }, label = { Text("اسم اللي تحت") }, singleLine = true)
+                    OutlinedTextField(brand, { brand = it }, label = { Text("اسم صفحتك") }, singleLine = true)
+                }
+            },
+            confirmButton = { Button({ onMake(caption.trim(), boss.trim(), leader.trim(), brand.trim()) }) { Text("اعمل الفيديو") } },
             dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
         )
     }

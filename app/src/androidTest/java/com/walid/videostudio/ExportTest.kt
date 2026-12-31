@@ -524,4 +524,24 @@ class ExportTest {
         }
         assertTrue("red $red", red > 50)
     }
+
+    /** The boss and leader story: a red person upstairs, white people downstairs, all moving. */
+    @Test fun exportsBossAndLeader() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val empty = Project("race", "ci-race", hd = false)
+        var n = 0
+        val all = raceScenes(Store(context).newCurtain(empty.width, empty.height), "كن قائداً", "المدير", "القائد", "") { "${n++}" }
+        // Every part draws from start to end without failing.
+        all.indices.forEach { lastFrame(all[it], it, empty.copy(scenes = all)).recycle() }
+        val meta = exportNow(context, empty.copy(scenes = listOf(all[1])))
+        fun frame(us: Long) = meta.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        fun count(b: Bitmap, from: Int, to: Int, match: (Int) -> Boolean) =
+            (b.height * from / 100 until b.height * to / 100 step 2).sumOf { y -> (0 until b.width step 2).count { match(b.getPixel(it, y)) } }
+        val early = frame(1_000_000)
+        val later = frame(4_000_000)
+        assertTrue("boss", count(early, 27, 39) { Color.red(it) > 170 && Color.green(it) < 100 } > 30)
+        assertTrue("team", count(early, 55, 68) { Color.red(it) > 190 && Color.green(it) > 190 } > 20)
+        assertTrue("moves", difference(early, later) > 0.005f)
+        meta.release()
+    }
 }

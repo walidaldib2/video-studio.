@@ -218,6 +218,21 @@ class Store(private val context: Context) {
         return target.absolutePath
     }
 
+    /** A dark stage curtain behind the two floors of the boss and leader story. */
+    fun newCurtain(width: Int, height: Int): String {
+        val target = File(images, "${UUID.randomUUID()}.jpg")
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val fold = width / 9f
+        android.graphics.Canvas(bitmap).drawPaint(android.graphics.Paint().apply {
+            isDither = true
+            shader = android.graphics.LinearGradient(0f, 0f, fold / 2, 0f, 0xFF0C0C14.toInt(), 0xFF1C1C2C.toInt(),
+                android.graphics.Shader.TileMode.MIRROR)
+        })
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        bitmap.recycle()
+        return target.absolutePath
+    }
+
     /** Draws a closing card as an ordinary scene picture. */
     fun newEndCard(title: String, line: String, project: Project): String {
         val target = File(images, "${UUID.randomUUID()}.jpg")

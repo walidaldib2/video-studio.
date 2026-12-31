@@ -266,6 +266,15 @@ class UiTest {
         compose.onNodeWithText("اعمل الفيديو").assertIsNotEnabled()
     }
 
+    @Test fun makesBossAndLeaderVideo() {
+        val store = seed()
+        ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("مدير ولا قائد").performClick()
+        compose.onNodeWithText("اعمل الفيديو").performClick()
+        compose.waitUntil(20_000) { store.load().size == 2 }
+        assertEquals(RACE_PARTS.size, store.load().last().scenes.size)
+    }
+
     @Test fun makesDrawnVideoFromScript() {
         val store = seed()
         ActivityScenario.launch(MainActivity::class.java)

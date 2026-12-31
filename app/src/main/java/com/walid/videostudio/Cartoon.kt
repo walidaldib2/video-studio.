@@ -22,6 +22,7 @@ class Cartoon(private val scene: Scene, private val project: Project) {
     private var next = 0
     private var shown = -1
     private val face = typefaceFor(project.font, project.fontFile)
+    private val race by lazy { Race(face) }
     private val words = scene.text.split(Regex("\\s+")).filter { it.isNotEmpty() }
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -44,7 +45,11 @@ class Cartoon(private val scene: Scene, private val project: Project) {
         canvas.translate((project.width - 576 * k) / 2, (project.height - 1024 * k) / 2)
         canvas.scale(k, k)
         val ms = frame * 1000f / FPS
-        if (scene.icon == END_ICON) ending(canvas, ms) else scene(canvas, ms)
+        when {
+            scene.icon.startsWith(RACE) -> race.draw(canvas, scene, project.brand, frame.toFloat() / scene.frames)
+            scene.icon == END_ICON -> ending(canvas, ms)
+            else -> scene(canvas, ms)
+        }
         return bitmap
     }
 
