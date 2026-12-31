@@ -125,6 +125,26 @@ class MainActivity : ComponentActivity() {
                     }.onSuccess { update(projects + it); openId = it.id; note = "" }
                         .onFailure { note = "معرفتش أقرا السكريبت" }
                 }
+            }, onPictures = { uris, voice, brand, script ->
+                scope.launch {
+                    note = "بيعمل الفيديو..."
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val images = uris.map { store.importImage(it) }
+                            val sound = voice?.let { store.importAudio(it) }
+                            var made = Project(UUID.randomUUID().toString(), brand.ifEmpty { "فيديو جديد" },
+                                effects = 1, textSize = 0, brand = brand)
+                            val scenes = pictureScenes(images, script, sound?.second ?: 0) { UUID.randomUUID().toString() }
+                            made = made.copy(scenes = scenes, clips = listOfNotNull(sound?.let { (path, ms) ->
+                                Clip(UUID.randomUUID().toString(), path, 0, ms, ms)
+                            }))
+                            if (brand.isEmpty()) made else made.copy(scenes = made.scenes +
+                                Scene(UUID.randomUUID().toString(), store.newEndCard(brand, "تابعنا للمزيد", made),
+                                    move = 0, strength = 0, transition = FADE))
+                        }
+                    }.onSuccess { update(projects + it); openId = it.id; note = "" }
+                        .onFailure { note = "معرفتش أفتح الصور أو الصوت" }
+                }
             }, onRename = { id, name ->
                 update(projects.map { if (it.id == id) it.copy(name = name) else it })
             }, onDelete = { id -> update(projects.filterNot { it.id == id }) },
@@ -165,6 +185,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
                             onCartoon: (String, String) -> Unit,
+                            onPictures: (List<Uri>, Uri?, String, String) -> Unit,
                             onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit,
                             onBackup: (Project, Uri) -> Unit, onRestore: (Uri) -> Unit, note: String) {
         var name by rememberSaveable { mutableStateOf("") }
@@ -196,6 +217,11 @@ class MainActivity : ComponentActivity() {
         var drawing by rememberSaveable { mutableStateOf(false) }
         if (drawing) CartoonDialog(onDismiss = { drawing = false }) { brand, script -> drawing = false; onCartoon(brand, script) }
         var creating by rememberSaveable { mutableStateOf(false) }
+        var picturing by rememberSaveable { mutableStateOf(false) }
+        if (picturing) PictureDialog(onDismiss = { picturing = false }) { uris, voice, brand, script ->
+            picturing = false
+            onPictures(uris, voice, brand, script)
+        }
         if (creating) AlertDialog(
             onDismissRequest = { creating = false },
             title = { Text("مشروع جديد") },
@@ -213,7 +239,10 @@ class MainActivity : ComponentActivity() {
                     Icon(Icons.Rounded.Restore, "استرجاع مشروع من نسخة احتياطية")
                 }
             }
-            Button({ creating = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
+            Button({ picturing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
+                IconLabel(Icons.Rounded.AutoAwesome, "فيديو من صور وسكريبت")
+            }
+            OutlinedButton({ creating = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
                 IconLabel(Icons.Rounded.Add, "مشروع جديد")
             }
             FilledTonalButton({ drawing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
@@ -796,6 +825,40 @@ class MainActivity : ComponentActivity() {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { n, name -> FilterChip(selected == n, { pick(n) }, { Text(name) }) }
         }
+    }
+
+    @Composable
+    private fun PictureDialog(onDismiss: () -> Unit, onMake: (List<Uri>, Uri?, String, String) -> Unit) {
+        var images by remember { mutableStateOf(emptyList<Uri>()) }
+        var voice by remember { mutableStateOf<Uri?>(null) }
+        var brand by rememberSaveable { mutableStateOf("") }
+        var script by rememberSaveable { mutableStateOf("") }
+        val clipboard = LocalClipboardManager.current
+        val pickImages = rememberLauncherForActivityResult(PickMultipleVisualMedia(50)) { if (it.isNotEmpty()) images = it }
+        val pickVoice = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) voice = it }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("فيديو من صور") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton({ clipboard.setText(AnnotatedString(PICTURE_PROMPT)) }) { Text("1. انسخ الطلب لـ ChatGPT") }
+                    OutlinedButton({ pickImages.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth()) {
+                        Text(if (images.isEmpty()) "2. اختار الصور بالترتيب" else "اخترت ${images.size} صورة")
+                    }
+                    OutlinedTextField(script, { script = it }, label = { Text("3. الصق السكريبت") }, minLines = 3,
+                        maxLines = 6, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton({ pickVoice.launch("audio/*") }, Modifier.fillMaxWidth()) {
+                        Text(if (voice == null) "4. ملف الصوت (لو عندك)" else "الصوت اتضاف")
+                    }
+                    OutlinedTextField(brand, { brand = it }, label = { Text("اسم صفحتك") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button({ onMake(images, voice, brand.trim(), script) }, enabled = images.isNotEmpty()) { Text("اعمل الفيديو") }
+            },
+            dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+        )
     }
 
     @Composable

@@ -269,4 +269,18 @@ class ModelTest {
         val scenes = parseCartoon("المشهد 1\nالوصف البصري: مدير في مكتبه\nالتعليق الصوتي:\n\"خلي بالك من شغلك\"\nالمشهد 2\nالراوي: وثق كل حاجة")
         assertEquals(listOf("خلي بالك من شغلك", "وثق كل حاجة"), scenes.map { it.text })
     }
+
+    @Test fun buildsAVideoFromPicturesAndScript() {
+        val script = "مشهد 1\nالتعليق: لو الموظف سرق الأضواء\nالعنوان: أوعى\nمشهد 2\nالتعليق: دي نقطة قوة في فريقك\nالعنوان: لا"
+        var n = 0
+        val scenes = pictureScenes(listOf("a", "b"), script, 10_000) { "${n++}" }
+        assertEquals(listOf("أوعى", ""), scenes.map { it.title })
+        assertEquals(10, scenes.sumOf { it.seconds })
+        assertEquals("لو الموظف سرق الأضواء", scenes[0].text)
+        // More lines than pictures: nothing is lost.
+        val one = pictureScenes(listOf("a"), script, 0) { "x" }.single()
+        assertEquals("لو الموظف سرق الأضواء، دي نقطة قوة في فريقك", one.text)
+        // More pictures than lines: the rest stay silent.
+        assertEquals("", pictureScenes(listOf("a", "b", "c"), script, 0) { "x" }[2].text)
+    }
 }

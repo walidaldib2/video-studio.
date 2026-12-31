@@ -258,6 +258,14 @@ class UiTest {
         assertEquals(true, store.load().single().scenes.single().cartoon)
     }
 
+    @Test fun pictureVideoNeedsPictures() {
+        seed()
+        ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("فيديو من صور وسكريبت").performClick()
+        compose.onNodeWithText("2. اختار الصور بالترتيب").assertExists()
+        compose.onNodeWithText("اعمل الفيديو").assertIsNotEnabled()
+    }
+
     @Test fun makesDrawnVideoFromScript() {
         val store = seed()
         ActivityScenario.launch(MainActivity::class.java)
