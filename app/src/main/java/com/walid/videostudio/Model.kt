@@ -21,7 +21,9 @@ data class Scene(
     val cartoon: Boolean = false, val icon: String = "", val people: Int = 1, val mood: String = "",
     val labels: String = "",
     /** The title's first word in red and the rest white. */
-    val red: Boolean = false
+    val red: Boolean = false,
+    /** Colour temperature -50 (cool) .. 50 (warm). */
+    val warmth: Int = 0
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {
@@ -42,7 +44,9 @@ data class Project(val id: String, val name: String, val scenes: List<Scene> = e
     val font: Int = 0, val fontFile: String = "",
     val overlays: List<Overlay> = emptyList(),
     /** Page name shown on drawn videos. */
-    val brand: String = ""
+    val brand: String = "",
+    /** How long a transition between scenes takes. */
+    val transitionMs: Int = 400
 ) {
     val totalMs: Long get() = scenes.sumOf { it.durationUs } / 1000
     val width: Int get() = intArrayOf(1080, 1920, 1080)[aspect] * (if (hd) 3 else 2) / 3
@@ -191,6 +195,8 @@ val TRANSITION_NAMES = listOf("قطع", "إظلام", "تداخل", "انزلا�
 val ASPECT_NAMES = listOf("9:16", "16:9", "1:1")
 val FILTER_NAMES = listOf("بدون", "دافي", "بارد", "أبيض وأسود", "قديم")
 const val TRANSITION_US = 400_000L
+val TRANSITION_TIMES = listOf(200, 400, 700, 1000)
+val TRANSITION_TIME_NAMES = listOf("سريع", "عادي", "بطيء", "بطيء جداً")
 
 /** 3x3 colour matrix (rows are output R, G, B). Used by both preview and export. */
 fun filterMatrix(filter: Int): FloatArray = when (filter) {
@@ -371,7 +377,7 @@ val SPEEDS = listOf(50, 75, 100, 150, 200)
 val TURN_NAMES = listOf("عادي", "ربع لليمين", "مقلوب", "ربع للشمال")
 
 /** Saturation, then contrast around the middle, then brightness. 3 rows of r, g, b, offset (offset in 0..1). */
-fun adjustMatrix(filter: Int, brightness: Int, contrast: Int, saturation: Int): FloatArray {
+fun adjustMatrix(filter: Int, brightness: Int, contrast: Int, saturation: Int, warmth: Int = 0): FloatArray {
     val f = filterMatrix(filter)
     val s = saturation / 100f
     val c = contrast / 100f
@@ -382,7 +388,8 @@ fun adjustMatrix(filter: Int, brightness: Int, contrast: Int, saturation: Int): 
         for (col in 0..2) {
             var v = 0f
             for (k in 0..2) v += (grey[k] * (1 - s) + if (row == k) s else 0f) * f[k * 3 + col]
-            out[row * 4 + col] = v * c
+            // Warm light is more red and less blue; cool light the other way.
+            out[row * 4 + col] = v * c * (1 + warmth / 200f * (1 - row))
         }
         out[row * 4 + 3] = offset
     }
@@ -410,7 +417,7 @@ fun freezeAt(scene: Scene, localMs: Long, still: String, stillId: String, restId
     val first = scene.copy(videoMs = before, keys = keysBetween(scene.keys, 0f, cut))
     val pose = if (scene.keys.isEmpty()) emptyList() else listOf(poseAt(scene.keys, cut).copy(at = 0f))
     val frozen = Scene(stillId, still, seconds = 2, move = 4, transition = CUT, keys = pose, brightness = scene.brightness,
-        contrast = scene.contrast, saturation = scene.saturation, flip = scene.flip, turn = scene.turn)
+        contrast = scene.contrast, saturation = scene.saturation, flip = scene.flip, turn = scene.turn, warmth = scene.warmth)
     val rest = scene.copy(id = restId, videoStartMs = scene.videoStartMs + before, videoMs = scene.videoMs - before,
         transition = CUT, sfx = 0, title = "", text = "", keys = keysBetween(scene.keys, cut, 1f))
     return listOf(first, frozen, rest)
@@ -428,4 +435,4 @@ fun List<Scene>.without(ids: Set<String>) = filterNot { it.id in ids }.ifEmpty {
 
 /** The colours of one scene, given to another. */
 fun Scene.withColoursOf(other: Scene) =
-    copy(brightness = other.brightness, contrast = other.contrast, saturation = other.saturation)
+    copy(brightness = other.brightness, contrast = other.contrast, saturation = other.saturation, warmth = other.warmth)

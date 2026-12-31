@@ -16,6 +16,8 @@ fun AdjustTools(scene: Scene, edit: ((Scene) -> Scene) -> Unit) {
     Slider(scene.contrast.toFloat(), { v -> edit { it.copy(contrast = v.toInt()) } }, valueRange = 50f..150f)
     Text("تشبع الألوان")
     Slider(scene.saturation.toFloat(), { v -> edit { it.copy(saturation = v.toInt()) } }, valueRange = 0f..200f)
+    Text("حرارة اللون (بارد ← → دافي)")
+    Slider(scene.warmth.toFloat(), { v -> edit { it.copy(warmth = v.toInt()) } }, valueRange = -50f..50f)
     Text("اتجاه الصورة")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TURN_NAMES.forEachIndexed { n, name -> FilterChip(scene.turn == n, { edit { it.copy(turn = n) } }, { Text(name) }) }
@@ -27,6 +29,6 @@ fun AdjustTools(scene: Scene, edit: ((Scene) -> Scene) -> Unit) {
             SPEEDS.forEach { s -> FilterChip(scene.speed == s, { edit { it.copy(speed = s) } }, { Text("${s / 100f}x") }) }
         }
     }
-    TextButton({ edit { it.copy(brightness = 0, contrast = 100, saturation = 100, flip = false, turn = 0, speed = 100) } },
+    TextButton({ edit { it.copy(brightness = 0, contrast = 100, saturation = 100, warmth = 0, flip = false, turn = 0, speed = 100) } },
         modifier = Modifier) { Text("رجّع الأصل") }
 }

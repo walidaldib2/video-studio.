@@ -405,6 +405,10 @@ class MainActivity : ComponentActivity() {
                     Choices(listOf("720p", "1080p"), if (project.hd) 1 else 0) { n -> change { it.copy(hd = n == 1) } }
                     Text("اللمسة السينمائية (إضاءة وذرات دهبي وعنوان متحرك)")
                     Choices(listOf("من غير", "شغالة"), project.effects) { n -> change { it.copy(effects = n) } }
+                    Text("سرعة الانتقال بين المشاهد")
+                    Choices(TRANSITION_TIME_NAMES, TRANSITION_TIMES.indexOf(project.transitionMs)) { n ->
+                        change { it.copy(transitionMs = TRANSITION_TIMES[n]) }
+                    }
                     Text("الفلتر")
                     Choices(FILTER_NAMES, project.filter) { n -> change { it.copy(filter = n) } }
                     Text("مستوى الموسيقى (بتوطى لوحدها وقت الكلام)")
@@ -640,6 +644,15 @@ class MainActivity : ComponentActivity() {
                             preparing = false
                         }
                     }, Modifier.fillMaxWidth(), enabled = !busy) { IconLabel(Icons.Rounded.RecordVoiceOver, "اقرا الكلام بصوت عربي") }
+                    if (project.music.isEmpty() && project.scenes.isNotEmpty()) OutlinedButton({
+                        scope.launch {
+                            preparing = true
+                            runCatching { withContext(Dispatchers.IO) { store.newTune() } }
+                                .onSuccess { (path, _) -> change { it.copy(music = path) }; message = "الموسيقى اتضافت" }
+                                .onFailure { message = "معرفتش أعمل الموسيقى: اتأكد إن فيه مساحة" }
+                            preparing = false
+                        }
+                    }, Modifier.fillMaxWidth(), enabled = !busy) { IconLabel(Icons.Rounded.LibraryMusic, "موسيقى هادية من التطبيق") }
                     if (project.music.isNotEmpty()) TextButton({ change { it.copy(music = "") } }, enabled = !busy) { Text("إزالة الموسيقى") }
                     }
                 }

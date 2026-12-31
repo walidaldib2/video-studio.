@@ -70,18 +70,19 @@ private class CameraMove(private val scene: Scene, private val index: Int, priva
 }
 
 /** Fade from black on the way in, and to black when the next scene fades in. */
-fun brightness(scene: Scene, next: Scene?, localUs: Long, durationUs: Long): Float {
+fun brightness(scene: Scene, next: Scene?, localUs: Long, durationUs: Long, fadeUs: Long = TRANSITION_US): Float {
     var k = 1f
-    if (scene.transition == FADE) k = (localUs.toFloat() / TRANSITION_US).coerceIn(0f, 1f)
-    if (next?.transition == FADE) k = minOf(k, ((durationUs - localUs).toFloat() / TRANSITION_US).coerceIn(0f, 1f))
+    if (scene.transition == FADE) k = (localUs.toFloat() / fadeUs).coerceIn(0f, 1f)
+    if (next?.transition == FADE) k = minOf(k, ((durationUs - localUs).toFloat() / fadeUs).coerceIn(0f, 1f))
     return k
 }
 
 @UnstableApi
-private class Fade(private val scene: Scene, private val next: Scene?, private val durationUs: Long) : RgbMatrix {
+private class Fade(private val scene: Scene, private val next: Scene?, private val durationUs: Long,
+                   private val fadeUs: Long) : RgbMatrix {
     private val clock = Clock()
     override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
-        val k = brightness(scene, next, clock.since(presentationTimeUs), durationUs)
+        val k = brightness(scene, next, clock.since(presentationTimeUs), durationUs, fadeUs)
         return floatArrayOf(k, 0f, 0f, 0f, 0f, k, 0f, 0f, 0f, 0f, k, 0f, 0f, 0f, 0f, 1f)
     }
 }
@@ -163,7 +164,7 @@ private class Dust(private val project: Project, private val startUs: Long) : Bi
 
 /** The previous scene's last frame leaving over the new one. */
 @UnstableApi
-private class Leaving(private val make: () -> Bitmap, private val transition: Int) : BitmapOverlay() {
+private class Leaving(private val make: () -> Bitmap, private val transition: Int, private val lengthUs: Long) : BitmapOverlay() {
     private val clock = Clock()
     private var frame: Bitmap? = null
     private var buffers: List<Bitmap> = emptyList()
@@ -171,7 +172,7 @@ private class Leaving(private val make: () -> Bitmap, private val transition: In
     private var done = false
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        val p = ease(clock.since(presentationTimeUs).toFloat() / TRANSITION_US)
+        val p = ease(clock.since(presentationTimeUs).toFloat() / lengthUs)
         val source = frame ?: make().also { frame = it }
         if (buffers.isEmpty()) buffers = List(2) { Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888) }
         // Once finished, keep returning the same empty picture.
@@ -209,7 +210,7 @@ fun frameBitmap(source: Bitmap, project: Project, scene: Scene): Bitmap {
     val h = project.height
     val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val cover = maxOf(w.toFloat() / image.width, h.toFloat() / image.height)
-    val m = adjustMatrix(project.filter, scene.brightness, scene.contrast, scene.saturation)
+    val m = adjustMatrix(project.filter, scene.brightness, scene.contrast, scene.saturation, scene.warmth)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(floatArrayOf(
             m[0], m[1], m[2], 0f, m[3] * 255, m[4], m[5], m[6], 0f, m[7] * 255, m[8], m[9], m[10], 0f, m[11] * 255,
@@ -370,8 +371,8 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
             if (video) {
                 add(FrameDropEffect.createDefaultFrameDropEffect(FPS.toFloat()))
                 // Picture scenes have the filter baked in; clips get it here.
-                if (project.filter != 0 || scene.brightness != 0 || scene.contrast != 100 || scene.saturation != 100) {
-                    add(colorEffect(adjustMatrix(project.filter, scene.brightness, scene.contrast, scene.saturation)))
+                if (project.filter != 0 || scene.brightness != 0 || scene.contrast != 100 || scene.saturation != 100 || scene.warmth != 0) {
+                    add(colorEffect(adjustMatrix(project.filter, scene.brightness, scene.contrast, scene.saturation, scene.warmth)))
                 }
             }
             add(CameraMove(scene, index, durationUs, project.width.toFloat() / project.height))
@@ -380,7 +381,7 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
                 overlays.add(CaptionOverlay(scene, project))
             }
             if (index > 0 && scene.transition >= DISSOLVE) {
-                overlays.add(Leaving({ lastFrame(project.scenes[index - 1], index - 1, project) }, scene.transition))
+                overlays.add(Leaving({ lastFrame(project.scenes[index - 1], index - 1, project) }, scene.transition, project.transitionMs * 1000L))
             }
             if (project.effects == 1) overlays.add(Dust(project, project.scenes.take(index).sumOf { it.durationUs }))
             val startUs = project.scenes.take(index).sumOf { it.durationUs }
@@ -389,7 +390,7 @@ fun export(context: Context, project: Project, images: List<File>, soundtrack: F
                 overlays.add(FreeTexts(project, startUs))
             }
             if (overlays.isNotEmpty()) add(OverlayEffect(ImmutableList.copyOf(overlays)))
-            add(Fade(scene, project.scenes.getOrNull(index + 1), durationUs))
+            add(Fade(scene, project.scenes.getOrNull(index + 1), durationUs, project.transitionMs * 1000L))
         }
         val item = EditedMediaItem.Builder(media)
         // A clip's sound goes through the soundtrack, where its level is set.

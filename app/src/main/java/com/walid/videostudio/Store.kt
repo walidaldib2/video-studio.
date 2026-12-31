@@ -58,7 +58,7 @@ class Store(private val context: Context) {
                         s.optInt("videoVolume", 100), s.optInt("brightness"), s.optInt("contrast", 100),
                         s.optInt("saturation", 100), s.optBoolean("flip"), s.optInt("turn"), s.optInt("speed", 100),
                         s.optBoolean("cartoon"), s.optString("icon"), s.optInt("people", 1), s.optString("mood"),
-                        s.optString("labels"), s.optBoolean("red"))
+                        s.optString("labels"), s.optBoolean("red"), s.optInt("warmth"))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
                     p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"),
@@ -76,7 +76,7 @@ class Store(private val context: Context) {
                         Overlay(it.getString("id"), it.getString("image"), it.getLong("startMs"), it.getLong("durationMs"),
                             it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("width").toFloat(),
                             it.getDouble("opacity").toFloat(), it.getInt("anim"))
-                    }, p.optString("brand"))
+                    }, p.optString("brand"), p.optInt("transitionMs", 400))
     }
 
     private fun json(p: Project): JSONObject {
@@ -92,7 +92,7 @@ class Store(private val context: Context) {
                     .put("brightness", it.brightness).put("contrast", it.contrast).put("saturation", it.saturation)
                     .put("flip", it.flip).put("turn", it.turn).put("speed", it.speed)
                     .put("cartoon", it.cartoon).put("icon", it.icon).put("people", it.people).put("mood", it.mood)
-                    .put("labels", it.labels).put("red", it.red)
+                    .put("labels", it.labels).put("red", it.red).put("warmth", it.warmth)
                     .put("keys", JSONArray().apply {
                         it.keys.forEach { k ->
                             put(JSONObject().put("at", k.at.toDouble()).put("zoom", k.zoom.toDouble()).put("x", k.x.toDouble())
@@ -100,7 +100,7 @@ class Store(private val context: Context) {
                         }
                     }))
             }
-        return JSONObject().put("id", p.id).put("brand", p.brand).put("name", p.name).put("scenes", scenes).put("music", p.music)
+        return JSONObject().put("id", p.id).put("brand", p.brand).put("transitionMs", p.transitionMs).put("name", p.name).put("scenes", scenes).put("music", p.music)
                 .put("aspect", p.aspect).put("hd", p.hd).put("filter", p.filter).put("wordByWord", p.wordByWord).put("musicVolume", p.musicVolume)
                 .put("textSize", p.textSize).put("textPlace", p.textPlace).put("textBox", p.textBox).put("effects", p.effects).put("font", p.font).put("fontFile", p.fontFile)
                 .put("overlays", JSONArray().apply {
@@ -236,6 +236,13 @@ class Store(private val context: Context) {
     }
 
     fun newSpoken(): File = File(sounds, "${UUID.randomUUID()}.wav")
+
+    fun newTune(): Pair<String, Long> {
+        val file = File(sounds, "${UUID.randomUUID()}.wav")
+        val tune = calmTune()
+        writeWav(file, tune)
+        return file.absolutePath to tune.size / 2 * 1000L / SAMPLE_RATE
+    }
 
     fun newRecording(): File = File(sounds, "${UUID.randomUUID()}.m4a")
 

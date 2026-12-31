@@ -114,7 +114,7 @@ fun Stage(project: Project, shot: Shot, index: Int, localMs: Long, timeMs: Long,
         val local = localMs.coerceIn(0, scene.durationMs)
         val frame = frameFor(scene, index, local.toFloat() / scene.durationMs, project.width.toFloat() / project.height)
         val next = project.scenes.getOrNull(index + 1)
-        val light = brightness(scene, next, local * 1000, scene.durationMs * 1000)
+        val light = brightness(scene, next, local * 1000, scene.durationMs * 1000, project.transitionMs * 1000L)
         val full = IntSize(size.width.toInt(), size.height.toInt())
         clipRect {
             withTransform({
@@ -125,7 +125,7 @@ fun Stage(project: Project, shot: Shot, index: Int, localMs: Long, timeMs: Long,
                 drawImage((shot.live ?: shot.image).asImageBitmap(), dstSize = full)
             }
             drawImage(shot.captions.at(local.toFloat() / scene.durationMs).asImageBitmap(), dstSize = full)
-            val p = ease(local * 1000f / TRANSITION_US)
+            val p = ease(local.toFloat() / project.transitionMs)
             val leaving = shot.leaving
             if (leaving != null && p < 1f) drawIntoCanvas { canvas ->
                 // Same drawing as the export, scaled to the size on screen.

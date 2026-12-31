@@ -283,4 +283,17 @@ class ModelTest {
         // More pictures than lines: the rest stay silent.
         assertEquals("", pictureScenes(listOf("a", "b", "c"), script, 0) { "x" }[2].text)
     }
+
+    @Test fun warmthAndTune() {
+        val warm = adjustMatrix(0, 0, 100, 100, 50)
+        assertEquals(1.25f, warm[0], 0.001f)
+        assertEquals(1f, warm[5], 0.001f)
+        assertEquals(0.75f, warm[10], 0.001f)
+        val tune = calmTune(8000)
+        assertEquals(16 * 8000 * 2, tune.size)
+        // Audible, never clipping, and silent at the loop point.
+        val loudest = tune.maxOf { kotlin.math.abs(it.toInt()) }
+        assertEquals(true, loudest in 3000..20000)
+        assertEquals(true, kotlin.math.abs(tune.first().toInt()) < 50 && kotlin.math.abs(tune.last().toInt()) < 200)
+    }
 }
