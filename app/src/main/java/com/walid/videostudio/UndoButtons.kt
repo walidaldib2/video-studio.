@@ -1,8 +1,11 @@
 package com.walid.videostudio
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 
@@ -14,7 +17,7 @@ val LocalUndo = compositionLocalOf { Undo(false, false, {}, {}) }
 fun UndoButtons() {
     val undo = LocalUndo.current
     Row {
-        TextButton(undo.undo, enabled = undo.canUndo) { Text("↶ تراجع") }
-        TextButton(undo.redo, enabled = undo.canRedo) { Text("↷ إعادة") }
+        IconButton(undo.undo, enabled = undo.canUndo) { Icon(Icons.AutoMirrored.Rounded.Undo, "تراجع") }
+        IconButton(undo.redo, enabled = undo.canRedo) { Icon(Icons.AutoMirrored.Rounded.Redo, "إعادة") }
     }
 }

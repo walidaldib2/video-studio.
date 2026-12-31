@@ -26,6 +26,16 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,13 +83,7 @@ class MainActivity : ComponentActivity() {
         val store = Store(applicationContext)
         if (savedInstanceState == null && !ExportJob.state.running) store.deleteUnusedImages(store.load())
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFFFFC94D), onPrimary = Color(0xFF231A00),
-                    background = Color(0xFF0E0F13), surface = Color(0xFF0E0F13),
-                    surfaceVariant = Color(0xFF1B1D24), surfaceContainerHighest = Color(0xFF1B1D24)
-                )
-            ) {
+            StudioTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Surface(Modifier.fillMaxSize()) {
                         Box(Modifier.safeDrawingPadding()) { App(store) }
@@ -148,7 +152,7 @@ class MainActivity : ComponentActivity() {
             fun current() = projects.first { it.id == open.id }
             CompositionLocalProvider(LocalUndo provides Undo(history.canUndo, history.canRedo,
                 { history.undo(current())?.let(::replace) }, { history.redo(current())?.let(::replace) })) {
-                Editor(store, open) { change ->
+                Editor(store, open, onBack = { openId = null }) { change ->
                     val before = current()
                     val after = change(before)
                     history.record(before, after, SystemClock.uptimeMillis())
@@ -191,40 +195,68 @@ class MainActivity : ComponentActivity() {
         }
         var drawing by rememberSaveable { mutableStateOf(false) }
         if (drawing) CartoonDialog(onDismiss = { drawing = false }) { brand, script -> drawing = false; onCartoon(brand, script) }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("VIDEO STUDIO", style = MaterialTheme.typography.headlineMedium)
-            Button({ drawing = true }, Modifier.fillMaxWidth().height(56.dp)) { Text("فيديو رسم متحرك من سكريبت") }
-            OutlinedTextField(name, { name = it }, label = { Text("اسم المشروع الجديد") }, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { onCreate(name.trim()); name = "" }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                Text("إنشاء مشروع")
+        var creating by rememberSaveable { mutableStateOf(false) }
+        if (creating) AlertDialog(
+            onDismissRequest = { creating = false },
+            title = { Text("مشروع جديد") },
+            text = { OutlinedTextField(name, { name = it }, label = { Text("اسم المشروع") }, singleLine = true) },
+            confirmButton = {
+                Button({ creating = false; onCreate(name.trim()); name = "" }, enabled = name.isNotBlank()) { Text("إنشاء") }
+            },
+            dismissButton = { TextButton({ creating = false }) { Text("إلغاء") } }
+        )
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("VIDEO STUDIO", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                IconButton({ openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }) {
+                    Icon(Icons.Rounded.Restore, "استرجاع مشروع من نسخة احتياطية")
+                }
             }
-            TextButton({ openBackup.launch(arrayOf("application/zip", "application/octet-stream")) }) {
-                Text("استرجاع مشروع من نسخة احتياطية")
+            Button({ creating = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
+                IconLabel(Icons.Rounded.Add, "مشروع جديد")
+            }
+            FilledTonalButton({ drawing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
+                IconLabel(Icons.Rounded.Draw, "فيديو رسم متحرك من سكريبت")
             }
             if (note.isNotEmpty()) Text(note)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(projects, key = { _, p -> p.id }) { _, p ->
+            Text(if (projects.isEmpty()) "لسه مفيش مشاريع. ابدأ من فوق." else "مشاريعي",
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(projects.asReversed(), key = { it.id }) { p ->
                     Card(Modifier.fillMaxWidth().clickable { onOpen(p.id) }) {
-                        Column(Modifier.padding(16.dp)) {
-                            var menu by remember { mutableStateOf(false) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("${p.name} — ${p.scenes.size} مشهد", style = MaterialTheme.typography.titleMedium)
-                                    Text("${"%.0f".format(p.totalMs / 1000f)} ثانية • ${ASPECT_NAMES[p.aspect]}",
-                                        style = MaterialTheme.typography.bodySmall)
+                        var menu by remember { mutableStateOf(false) }
+                        val poster = sceneStill(p, 0, 270)
+                        Box(Modifier.fillMaxWidth().aspectRatio(0.8f).background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center) {
+                            if (poster != null) Image(poster.asImageBitmap(), null, Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop)
+                            else Icon(Icons.Rounded.Movie, null, Modifier.size(40.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(start = 12.dp, top = 6.dp, bottom = 8.dp)) {
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                                Text("${p.scenes.size} مشهد • ${"%.0f".format(p.totalMs / 1000f)} ث",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Box {
+                                IconButton({ menu = true }, Modifier.testTag("menu-${p.id}")) {
+                                    Icon(Icons.Rounded.MoreVert, "خيارات المشروع")
                                 }
-                                Box {
-                                    TextButton({ menu = true }, Modifier.testTag("menu-${p.id}")) {
-                                        Text("⋮", style = MaterialTheme.typography.headlineSmall)
+                                DropdownMenu(menu, { menu = false }) {
+                                    @Composable
+                                    fun choice(icon: ImageVector, words: String, run: () -> Unit) = DropdownMenuItem(
+                                        { Text(words) }, { menu = false; run() }, leadingIcon = { Icon(icon, null) })
+                                    choice(Icons.Rounded.Edit, "تغيير الاسم") { newName = p.name; renaming = p }
+                                    choice(Icons.Rounded.ContentCopy, "نسخ المشروع") { onCopy(p) }
+                                    choice(Icons.Rounded.SaveAlt, "نسخة احتياطية") {
+                                        saving = p.id; createBackup.launch("${p.name}.zip")
                                     }
-                                    DropdownMenu(menu, { menu = false }) {
-                                        DropdownMenuItem({ Text("تغيير الاسم") }, { menu = false; newName = p.name; renaming = p })
-                                        DropdownMenuItem({ Text("نسخ المشروع") }, { menu = false; onCopy(p) })
-                                        DropdownMenuItem({ Text("نسخة احتياطية") }, {
-                                            menu = false; saving = p.id; createBackup.launch("${p.name}.zip")
-                                        })
-                                        DropdownMenuItem({ Text("مسح") }, { menu = false; deleting = p })
-                                    }
+                                    choice(Icons.Rounded.Delete, "مسح") { deleting = p }
                                 }
                             }
                         }
@@ -235,7 +267,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Editor(store: Store, project: Project, change: ((Project) -> Project) -> Unit) {
+    private fun Editor(store: Store, project: Project, onBack: () -> Unit, change: ((Project) -> Project) -> Unit) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var preparing by remember { mutableStateOf(false) }
@@ -496,35 +528,52 @@ class MainActivity : ComponentActivity() {
                 dragY += listState.dispatchRawDelta(delta)
             }
         }
-        // The header scrolls with the scenes; only status and export stay pinned.
+        // The header scrolls with the scenes; the top bar, status and export stay pinned.
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onBack, enabled = !preparing) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "للمشاريع") }
+                Column(Modifier.weight(1f)) {
+                    Text(project.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${project.scenes.size} مشهد • ${"%.0f".format(project.scenes.sumOf { it.durationMs } / 1000f)} ثانية",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                UndoButtons()
+            }
+            val tall = (LocalConfiguration.current.screenHeightDp * 0.4f).dp
             LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(project.name, style = MaterialTheme.typography.headlineSmall)
-                    UndoButtons()
-                    Text(
-                        "${project.scenes.size} مشهد • ${"%.0f".format(project.scenes.sumOf { it.durationMs } / 1000f)} ثانية",
-                        style = MaterialTheme.typography.bodySmall
-                    )
                     val has = project.scenes.isNotEmpty() && !busy
-                    ToolRow {
-                        Tool("🖼", "+ صور", !busy) { addImages.launch(imagesOnly) }
-                        Tool("🎬", "+ فيديو", !busy) { addVideos.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly)) }
-                        Tool("🎵", if (project.music.isEmpty()) "موسيقى" else "غيّر الموسيقى", !busy) { audioFor = ""; pickAudio.launch("audio/*") }
+                    // A large picture of the chosen scene; tapping it plays the video.
+                    Box(Modifier.fillMaxWidth().height(tall).background(Color.Black, MaterialTheme.shapes.medium)
+                        .clickable(enabled = has) { previewing = true }, contentAlignment = Alignment.Center) {
+                        val shown = project.scenes.indexOfFirst { it.id == expanded }.coerceAtLeast(0)
+                        val still = sceneStill(project, shown, 540)
+                        if (still != null) Image(still.asImageBitmap(), null, Modifier.fillMaxSize().padding(4.dp),
+                            contentScale = ContentScale.Fit)
+                        if (project.scenes.isEmpty()) Text("ابدأ من «+ صور» أو «+ فيديو»", color = Color.White)
+                        else Surface(Modifier.align(Alignment.BottomCenter).padding(10.dp), shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.primary) {
+                            Row(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconLabel(Icons.Rounded.PlayArrow, "معاينة")
+                            }
+                        }
                     }
                     ToolRow {
-                        Tool("🎞", "الخط الزمني", has) { timeline = true }
-                        Tool("▶", "معاينة", has) { previewing = true }
-                        Tool("✨", "قوالب", has) { templates = true }
+                        Tool(Icons.Rounded.AddPhotoAlternate, "+ صور", !busy) { addImages.launch(imagesOnly) }
+                        Tool(Icons.Rounded.VideoCall, "+ فيديو", !busy) { addVideos.launch(PickVisualMediaRequest(PickVisualMedia.VideoOnly)) }
+                        Tool(Icons.Rounded.MusicNote, if (project.music.isEmpty()) "موسيقى" else "غيّر الموسيقى", !busy) { audioFor = ""; pickAudio.launch("audio/*") }
+                        Tool(Icons.Rounded.ViewTimeline, "الخط الزمني", has) { timeline = true }
                     }
                     ToolRow {
-                        Tool("📝", "سكريبت", has) { scripting = true }
-                        Tool("🏁", "الختام", has) { ending = true }
-                        Tool("⚙", "إعدادات", !busy) { settings = true }
+                        Tool(Icons.Rounded.AutoAwesome, "قوالب", has) { templates = true }
+                        Tool(Icons.Rounded.Description, "سكريبت", has) { scripting = true }
+                        Tool(Icons.Rounded.Flag, "الختام", has) { ending = true }
+                        Tool(Icons.Rounded.Settings, "إعدادات", !busy) { settings = true }
                     }
                     if (project.music.isNotEmpty()) TextButton({ change { it.copy(music = "") } }, enabled = !busy) { Text("إزالة الموسيقى") }
-                    if (project.scenes.isEmpty()) Text("ابدأ من «+ صور» أو «+ فيديو»، وبعدين رتّبهم من الخط الزمني.")
                     }
                 }
                 itemsIndexed(project.scenes, key = { _, s -> s.id }) { i, scene ->
@@ -538,22 +587,24 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().clickable { expanded = if (isOpen) "" else scene.id },
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Thumbnail(scene.image)
+                                if (scene.cartoon) Box(Modifier.width(56.dp).height(96.dp)) {
+                                    sceneStill(project, i, 160)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                } else Thumbnail(scene.image)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("مشهد ${i + 1}", color = MaterialTheme.colorScheme.primary)
                                     Text(scene.title.ifBlank { scene.text.ifBlank { "اضغط للتعديل" } }, maxLines = 2)
                                     Text(
                                         "${"%.1f".format(scene.durationMs / 1000f)} ث" +
-                                            (if (scene.audio.isNotEmpty()) " • 🎙 صوت" else "") +
+                                            (if (scene.audio.isNotEmpty()) " • صوت" else "") +
                                             " • ${MOVE_NAMES[scene.move + 1]}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(if (isOpen) "▲" else "▼")
-                                    Text(
-                                        "≡", style = MaterialTheme.typography.headlineMedium,
-                                        modifier = Modifier.testTag("drag-${scene.id}").padding(12.dp)
+                                    Icon(if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                                    Icon(
+                                        Icons.Rounded.DragHandle, "اسحب للترتيب",
+                                        Modifier.testTag("drag-${scene.id}").padding(8.dp).size(32.dp)
                                             .pointerInput(scene.id, busy) {
                                                 if (!busy) detectDragGesturesAfterLongPress(
                                                     onDragStart = { order = latest.scenes; dragging = scene.id; dragY = 0f },
@@ -681,7 +732,7 @@ class MainActivity : ComponentActivity() {
             Choices(TRANSITION_NAMES, scene.transition) { n -> edit { it.copy(transition = n) } }
         }
         Button(onRecord, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(if (recording) "■ إيقاف التسجيل" else "● سجل صوتك")
+            IconLabel(if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic, if (recording) "إيقاف التسجيل" else "سجل صوتك")
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onAudio, enabled = !busy) { Text(if (scene.audio.isEmpty()) "ملف صوت من الموبايل" else "تغيير الصوت") }
@@ -701,7 +752,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         var adjusting by rememberSaveable { mutableStateOf(false) }
-        TextButton({ adjusting = !adjusting }) { Text(if (adjusting) "▲ اقفل الألوان والاتجاه" else "🎨 الألوان والاتجاه والسرعة") }
+        TextButton({ adjusting = !adjusting }) { IconLabel(Icons.Rounded.Tune, if (adjusting) "اقفل الألوان والاتجاه" else "الألوان والاتجاه والسرعة") }
         if (adjusting) AdjustTools(scene, edit)
         if (scene.audio.isEmpty() && scene.video.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("المدة")
@@ -709,13 +760,13 @@ class MainActivity : ComponentActivity() {
             Text("${scene.seconds} ث")
             TextButton({ edit { it.copy(seconds = (it.seconds + 1).coerceAtMost(30)) } }, enabled = !busy) { Text("+") }
         }
-        FlowRow {
-            TextButton(onUp, enabled = !busy && i > 0) { Text("لفوق") }
-            TextButton(onDown, enabled = !busy && i < last) { Text("لتحت") }
-            TextButton(onSplit, enabled = !busy && scene.durationMs >= 2000) { Text("تقسيم") }
-            TextButton(onDuplicate, enabled = !busy) { Text("تكرار") }
-            if (scene.video.isEmpty()) TextButton(onImage, enabled = !busy) { Text("تغيير الصورة") }
-            TextButton(onDelete, enabled = !busy) { Text("حذف") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action(Icons.Rounded.ArrowUpward, "لفوق", !busy && i > 0, onUp)
+            Action(Icons.Rounded.ArrowDownward, "لتحت", !busy && i < last, onDown)
+            Action(Icons.Rounded.ContentCut, "تقسيم", !busy && scene.durationMs >= 2000, onSplit)
+            Action(Icons.Rounded.ContentCopy, "تكرار", !busy, onDuplicate)
+            if (scene.video.isEmpty()) Action(Icons.Rounded.Image, "تغيير الصورة", !busy, onImage)
+            Action(Icons.Rounded.Delete, "حذف", !busy, onDelete)
         }
     }
 
@@ -762,17 +813,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ToolRow(content: @Composable RowScope.() -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
-    }
-
-    /** A square-ish tool: picture on top, name under it. */
-    @Composable
-    private fun RowScope.Tool(icon: String, name: String, enabled: Boolean, onClick: () -> Unit) {
-        Card(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f).height(72.dp)) {
-            Column(Modifier.fillMaxSize().alpha(if (enabled) 1f else 0.4f), Arrangement.Center, Alignment.CenterHorizontally) {
-                Text(icon, style = MaterialTheme.typography.titleLarge)
-                Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
-        }
     }
 
     @Composable

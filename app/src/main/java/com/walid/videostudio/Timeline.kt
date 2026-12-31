@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -116,7 +118,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClose) { Text("رجوع") }
-            Button({ playing = true }) { Text("▶ تشغيل") }
+            Button({ playing = true }) { IconLabel(Icons.Rounded.PlayArrow, "تشغيل") }
             Text("%.1f / %.1f ث".format(time / 1000f, total / 1000f), Modifier.weight(1f).padding(horizontal = 8.dp))
             TextButton({ zoom = maxOf(24, zoom - 16) }) { Text("−") }
             TextButton({ zoom = minOf(136, zoom + 16) }) { Text("+") }
@@ -195,7 +197,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     project.overlays.forEach { o ->
                         fun edit(f: (Overlay) -> Overlay) =
                             change { p -> p.copy(overlays = p.overlays.map { if (it.id == o.id) f(it) else it }) }
-                        Block("over-${o.id}", width(o.startMs), width(o.durationMs), "🖼", Color(0xFF2D5A6B),
+                        Block("over-${o.id}", width(o.startMs), width(o.durationMs), "صورة", Color(0xFF2D5A6B),
                             selected == o.id, { selected = o.id; timeMs = o.startMs + minOf(500, o.durationMs / 2) },
                             onMove = { ms -> edit { it.movedBy(ms) } }, onEnd = { ms -> edit { it.stretched(ms) } },
                             pxPerMs = pxPerMs)
@@ -247,15 +249,17 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                     change { p -> p.copy(texts = p.texts + TextItem(id, "اكتب هنا", time)) }
                     selected = id
                 }) { Text("+ نص") }
-                OutlinedButton({ pickSound.launch("audio/*") }) { Text("+ صوت أو مؤثر") }
-                OutlinedButton({ pickSticker.launch("image/*") }) { Text("+ صورة أو لوجو فوق") }
+                OutlinedButton({ pickSound.launch("audio/*") }) { IconLabel(Icons.Rounded.MusicNote, "+ صوت أو مؤثر") }
+                OutlinedButton({ pickSticker.launch("image/*") }) { IconLabel(Icons.Rounded.Image, "+ صورة أو لوجو فوق") }
                 FilterChip(choosing, {
                     choosing = !choosing
                     chosen = emptyList()
-                }, { Text("☑ تحديد كذا مشهد") })
+                }, { Text("تحديد كذا مشهد") },
+                    leadingIcon = { Icon(Icons.Rounded.Checklist, null, Modifier.size(18.dp)) })
                 // The recording is placed where the red line was when it started.
                 OutlinedButton({ voice.toggle(voice.recordingFor.ifEmpty { time.toString() }) }) {
-                    Text(if (voice.recordingFor.isEmpty()) "● سجل عند الخط" else "■ إيقاف التسجيل")
+                    if (voice.recordingFor.isEmpty()) IconLabel(Icons.Rounded.Mic, "سجل عند الخط")
+                    else IconLabel(Icons.Rounded.Stop, "إيقاف التسجيل")
                 }
             }
             if (message.isNotEmpty()) Text(message)
@@ -405,7 +409,7 @@ fun Timeline(store: Store, project: Project, change: ((Project) -> Project) -> U
                             }
                             .onFailure { message = "معرفتش آخد اللقطة" }
                     }
-                }) { Text("❄ جمّد اللقطة عند الخط") }
+                }) { IconLabel(Icons.Rounded.AcUnit, "جمّد اللقطة عند الخط") }
                 AdjustTools(s, ::edit)
                 Text("الحركة")
                 Chips(listOf("تلقائي") + MOVE_NAMES.drop(1), if (s.keys.isEmpty()) s.move + 1 else -1) { n ->

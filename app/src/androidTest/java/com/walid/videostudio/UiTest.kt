@@ -36,7 +36,7 @@ class UiTest {
     private fun open() {
         ActivityScenario.launch(MainActivity::class.java)
         // Tap the title itself: the middle of the card can fall on its rename/delete buttons.
-        compose.onNodeWithText("تجربة —", substring = true, useUnmergedTree = true).performClick()
+        compose.onNodeWithText("تجربة", useUnmergedTree = true).performClick()
         compose.onNodeWithText("+ صور").assertExists()
     }
 
@@ -142,9 +142,9 @@ class UiTest {
             .grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
         val store = seed()
         openTimeline()
-        compose.onNodeWithText("● سجل عند الخط").performScrollTo().performClick()
+        compose.onNodeWithText("سجل عند الخط").performScrollTo().performClick()
         Thread.sleep(1500)
-        compose.onNodeWithText("■ إيقاف التسجيل").performScrollTo().performClick()
+        compose.onNodeWithText("إيقاف التسجيل").performScrollTo().performClick()
         compose.waitUntil(10_000) { store.load().single().clips.size == 1 }
     }
 
@@ -153,10 +153,10 @@ class UiTest {
         openTimeline()
         compose.onNodeWithText("+ نص").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("↶ تراجع").performClick()
+        compose.onNodeWithContentDescription("تراجع").performClick()
         compose.waitForIdle()
         assertEquals(0, store.load().single().texts.size)
-        compose.onNodeWithText("↷ إعادة").performClick()
+        compose.onNodeWithContentDescription("إعادة").performClick()
         compose.waitForIdle()
         assertEquals(1, store.load().single().texts.size)
     }
@@ -175,7 +175,7 @@ class UiTest {
         seed()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.onNodeWithText("تجربة —", substring = true, useUnmergedTree = true).performClick()
+        compose.onNodeWithText("تجربة", useUnmergedTree = true).performClick()
         compose.onNodeWithText("تصدير الفيديو", substring = true).performClick()
         compose.waitForIdle()
         org.junit.Assert.assertTrue(ExportJob.state.running)
