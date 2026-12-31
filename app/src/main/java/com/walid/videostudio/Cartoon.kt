@@ -225,6 +225,22 @@ class Cartoon(private val scene: Scene, private val project: Project) {
                 circle(look, 0f, 32f); circle(look, 0f, 12f)
             }
             "ساعة" -> return clock(ms)
+            "ناس" -> for (x in floatArrayOf(-55f, 55f, 0f)) {
+                val y = if (x == 0f) 0f else -25f
+                circle(x, y - 30, 24f)
+                p.moveTo(x - 36, y + 62); p.cubicTo(x - 36, y - 12, x + 36, y - 12, x + 36, y + 62)
+            }
+            "مبنى" -> {
+                poly(-95f, 90f, 95f, 90f); poly(-60f, 90f, -60f, -85f, 30f, -85f, 30f, 90f); poly(30f, -30f, 75f, -30f, 75f, 90f)
+                for (row in 0..3) for (col in 0..1) p.addRect(-42f + col * 36, -66f + row * 34, -24f + col * 36, -48f + row * 34, Path.Direction.CW)
+                for (row in 0..2) p.addRect(44f, -10f + row * 32, 62f, 8f + row * 32, Path.Direction.CW)
+            }
+            "درع" -> {
+                p.moveTo(0f, -90f); p.lineTo(72f, -62f); p.cubicTo(72f, 25f, 45f, 68f, 0f, 92f)
+                p.cubicTo(-45f, 68f, -72f, 25f, -72f, -62f); p.close()
+                poly(-32f, 0f, -8f, 26f, 36f, -26f)
+            }
+            "تحذير" -> { poly(0f, -85f, 95f, 78f, -95f, 78f, 0f, -85f); poly(0f, -28f, 0f, 28f); circle(0f, 52f, 6f) }
             "قلب" -> {
                 p.moveTo(0f, 80f)
                 p.cubicTo(-120f, 0f, -75f, -95f, 0f, -38f)

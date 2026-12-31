@@ -245,9 +245,28 @@ class ModelTest {
         assertEquals(3, scenes.size)
         assertEquals("فلوس", scenes[0].icon)
         assertEquals("عين", scenes[1].icon)
+        assertEquals("مرتبك", scenes[0].labels)
         val made = cartoonScenes(scenes, "stage", "صفحتي") { "x" }
         assertEquals(4, made.size)
         assertEquals(END_ICON, made.last().icon)
         assertEquals(2, readingSeconds("وخلاص"))
+    }
+
+    @Test fun dropsDrawingOrdersAndVariesDrawings() {
+        val scenes = parseCartoon("""أخطر تحالف داخل الشركة.
+ارسم مديراً يجلس خلف مكتبه.
+تظهر شخصيات الموظفين في الخلفية.
+المدير يمنح الموظف النفوذ.
+المدير يراقب زملائه.
+اختم المشهد بعبارة كبيرة:""")
+        assertEquals(listOf("أخطر تحالف داخل الشركة", "المدير يمنح الموظف النفوذ", "المدير يراقب زملائه"), scenes.map { it.text })
+        assertEquals(listOf(2, 2, 2), scenes.map { it.people })
+        assertEquals("تحذير", scenes[0].icon)
+        scenes.zipWithNext { a, b -> assertEquals(false, a.icon == b.icon) }
+    }
+
+    @Test fun readsSpokenLineOnItsOwnLine() {
+        val scenes = parseCartoon("المشهد 1\nالوصف البصري: مدير في مكتبه\nالتعليق الصوتي:\n\"خلي بالك من شغلك\"\nالمشهد 2\nالراوي: وثق كل حاجة")
+        assertEquals(listOf("خلي بالك من شغلك", "وثق كل حاجة"), scenes.map { it.text })
     }
 }
