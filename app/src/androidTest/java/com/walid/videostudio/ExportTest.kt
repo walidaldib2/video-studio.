@@ -499,4 +499,29 @@ class ExportTest {
         // For looking at: the same frames are kept with the test files.
         File(context.filesDir, "cartoon.png").outputStream().use { later.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** With or without an Arabic voice on the device, asking for speech must come back and never crash. */
+    @Test fun speechComesBack() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val made = kotlinx.coroutines.runBlocking {
+            speakArabic(context, mapOf("1" to "مرحبا")) { File(context.filesDir, "spoken.wav") }
+        }
+        android.util.Log.i("TestRunner", "speech: $made")
+        made?.values?.forEach { assertTrue(it.second > 0) }
+    }
+
+    /** A red title paints red pixels near the top. */
+    @Test fun drawsARedTitle() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val image = quarters(context, "r.jpg", listOf(Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK))
+        val scene = Scene("1", image, title = "أوعى تفصل الكهرباء", red = true, move = 4)
+        val frame = lastFrame(scene, 0, Project("r", "ci-red", listOf(scene), hd = false))
+        val red = (0 until frame.height * 35 / 100 step 2).sumOf { y ->
+            (0 until frame.width step 2).count { x ->
+                val c = frame.getPixel(x, y)
+                Color.red(c) > 180 && Color.green(c) < 110
+            }
+        }
+        assertTrue("red $red", red > 50)
+    }
 }

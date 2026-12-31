@@ -46,7 +46,9 @@ fun pictureScenes(images: List<String>, script: String, voiceMs: Long, newId: ()
             (end - used).coerceAtLeast(1).toInt().also { used += it }
         } else readingSeconds(lines[i].text)
         val title = lines[i].title
-        Scene(newId(), image, lines[i].text, length, title = title, yellow = i % 2 == 1,
+        Scene(newId(), image, lines[i].text, length, title = title,
+            // Titles take turns: red, white, yellow.
+            red = title.isNotEmpty() && i % 3 == 0, yellow = i % 3 == 2,
             sfx = if (title.isNotEmpty()) 1 else 0, transition = if (i == 0) CUT else DISSOLVE, strength = 1)
     }
 }

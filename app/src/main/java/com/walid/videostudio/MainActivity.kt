@@ -622,6 +622,24 @@ class MainActivity : ComponentActivity() {
                         Tool(Icons.Rounded.Flag, "الختام", has) { ending = true }
                         Tool(Icons.Rounded.Settings, "إعدادات", !busy) { settings = true }
                     }
+                    // A project with its own recorded track already has a voice.
+                    if (project.clips.isEmpty() && needsVoice(project).isNotEmpty()) OutlinedButton({
+                        scope.launch {
+                            preparing = true
+                            message = "بيقرا الكلام..."
+                            val lines = needsVoice(project).associate { it.id to spokenLine(it) }
+                            val made = runCatching { speakArabic(context, lines, store::newSpoken) }.getOrNull()
+                            if (!made.isNullOrEmpty()) change { p ->
+                                p.copy(scenes = p.scenes.map { s ->
+                                    made[s.id]?.let { (path, ms) -> s.copy(audio = path, audioMs = ms, audioStartMs = 0) } ?: s
+                                })
+                            }
+                            message = if (made.isNullOrEmpty())
+                                "معرفتش أعمل الصوت. من إعدادات الموبايل افتح «تحويل النص إلى كلام» ونزّل العربي."
+                            else "اتعمل صوت لـ ${made.size} مشهد"
+                            preparing = false
+                        }
+                    }, Modifier.fillMaxWidth(), enabled = !busy) { IconLabel(Icons.Rounded.RecordVoiceOver, "اقرا الكلام بصوت عربي") }
                     if (project.music.isNotEmpty()) TextButton({ change { it.copy(music = "") } }, enabled = !busy) { Text("إزالة الموسيقى") }
                     }
                 }
@@ -751,8 +769,9 @@ class MainActivity : ComponentActivity() {
             enabled = !busy, modifier = Modifier.fillMaxWidth()
         )
         if (!scene.cartoon) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!scene.yellow, { edit { it.copy(yellow = false) } }, { Text("أبيض") }, enabled = !busy)
-            FilterChip(scene.yellow, { edit { it.copy(yellow = true) } }, { Text("أصفر") }, enabled = !busy)
+            FilterChip(!scene.yellow && !scene.red, { edit { it.copy(yellow = false, red = false) } }, { Text("أبيض") }, enabled = !busy)
+            FilterChip(scene.yellow && !scene.red, { edit { it.copy(yellow = true, red = false) } }, { Text("أصفر") }, enabled = !busy)
+            FilterChip(scene.red, { edit { it.copy(yellow = false, red = true) } }, { Text("أحمر") }, enabled = !busy)
         }
         OutlinedTextField(
             scene.text, { v -> edit { it.copy(text = v) } },

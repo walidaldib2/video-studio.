@@ -107,7 +107,7 @@ class Captions(private val scene: Scene, private val project: Project) {
         shownWord = word
         shownTitle = showTitle
         val title = if (showTitle) scene.title else ""
-        return textLayer(title, words, word, scene.yellow, project, ease(step / 10f)).also { bitmap = it }
+        return textLayer(title, words, word, scene.yellow, scene.red, project, ease(step / 10f)).also { bitmap = it }
     }
 }
 
@@ -256,7 +256,8 @@ fun prepareImages(context: Context, project: Project): List<File> {
 }
 
 /** Title near the top and subtitle near the bottom, on a transparent layer. */
-private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boolean, project: Project, appear: Float): Bitmap {
+private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boolean, red: Boolean, project: Project,
+                      appear: Float): Bitmap {
     val width = project.width
     val height = project.height
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -307,7 +308,16 @@ private fun textLayer(title: String, words: List<String>, word: Int, yellow: Boo
         layout.draw(canvas)
         canvas.restore()
     }
-    draw(title, 88f, if (yellow) gold else Color.WHITE, height * (0.19f + 0.03f * (1 - appear)), alpha = appear)
+    // A red title shows its first word red on its own line, the rest white under it.
+    val alarm = Color.argb((255 * appear).toInt(), 232, 62, 68)
+    val shownTitle: CharSequence = if (!red || title.isBlank()) title else {
+        val first = title.trim().substringBefore(' ')
+        val rest = title.trim().substringAfter(' ', "")
+        SpannableString(if (rest.isEmpty()) first else "$first\n$rest").apply {
+            setSpan(ForegroundColorSpan(alarm), 0, first.length, 0)
+        }
+    }
+    draw(shownTitle, 88f, if (yellow) gold else Color.WHITE, height * (0.19f + 0.03f * (1 - appear)), alpha = appear)
     val caption = SpannableString(words.joinToString(" "))
     if (word >= 0) {
         // The spoken word is gold and the words still to come are hidden, so nothing shifts.

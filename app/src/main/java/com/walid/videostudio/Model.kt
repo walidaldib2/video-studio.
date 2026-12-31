@@ -19,7 +19,9 @@ data class Scene(
     val speed: Int = 100,
     /** A drawn scene: the picture is only its stage, everything else is drawn. labels are split by "|". */
     val cartoon: Boolean = false, val icon: String = "", val people: Int = 1, val mood: String = "",
-    val labels: String = ""
+    val labels: String = "",
+    /** The title's first word in red and the rest white. */
+    val red: Boolean = false
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {

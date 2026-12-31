@@ -58,7 +58,7 @@ class Store(private val context: Context) {
                         s.optInt("videoVolume", 100), s.optInt("brightness"), s.optInt("contrast", 100),
                         s.optInt("saturation", 100), s.optBoolean("flip"), s.optInt("turn"), s.optInt("speed", 100),
                         s.optBoolean("cartoon"), s.optString("icon"), s.optInt("people", 1), s.optString("mood"),
-                        s.optString("labels"))
+                        s.optString("labels"), s.optBoolean("red"))
                 }, p.optString("music"), p.optInt("aspect"), p.optBoolean("hd", true),
                     p.optInt("filter"), p.optBoolean("wordByWord"), p.optInt("musicVolume", 60),
                     p.optInt("textSize", 1), p.optInt("textPlace"), p.optBoolean("textBox"), p.optInt("effects"),
@@ -92,7 +92,7 @@ class Store(private val context: Context) {
                     .put("brightness", it.brightness).put("contrast", it.contrast).put("saturation", it.saturation)
                     .put("flip", it.flip).put("turn", it.turn).put("speed", it.speed)
                     .put("cartoon", it.cartoon).put("icon", it.icon).put("people", it.people).put("mood", it.mood)
-                    .put("labels", it.labels)
+                    .put("labels", it.labels).put("red", it.red)
                     .put("keys", JSONArray().apply {
                         it.keys.forEach { k ->
                             put(JSONObject().put("at", k.at.toDouble()).put("zoom", k.zoom.toDouble()).put("x", k.x.toDouble())
@@ -234,6 +234,8 @@ class Store(private val context: Context) {
         listOf(images, sounds, fonts, videos).flatMap { it.listFiles()?.toList() ?: emptyList() }
             .filter { it.absolutePath !in used }.forEach { it.delete() }
     }
+
+    fun newSpoken(): File = File(sounds, "${UUID.randomUUID()}.wav")
 
     fun newRecording(): File = File(sounds, "${UUID.randomUUID()}.m4a")
 
