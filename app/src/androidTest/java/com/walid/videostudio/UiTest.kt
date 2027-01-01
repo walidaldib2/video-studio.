@@ -286,6 +286,8 @@ class UiTest {
         val made = store.load().last()
         assertEquals(2, made.scenes.size)
         assertEquals(true, made.scenes.all { it.cartoon })
+        // The new video opens already playing.
+        compose.onNodeWithText("إغلاق المعاينة").performClick()
         compose.onNodeWithText("+ صور").assertExists()
     }
 }
