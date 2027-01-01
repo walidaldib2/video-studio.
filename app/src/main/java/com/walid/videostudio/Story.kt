@@ -132,8 +132,10 @@ private val SCENE_LINE = Regex("^[\\s*#\\-]*(ال)?مشهد(\\s.*|[0-9٠-٩]*)?[
 
 /** Guesses the movement from a plain sentence, for scripts that only tell the story. */
 private fun guess(line: String): String {
-    val words = plain(line).split(Regex("\\s+")).map { it.removePrefix("و").removePrefix("ف") }
-    return words.firstNotNullOfOrNull { w -> action(w)?.takeIf { it != "وقوف" } } ?: "كلام"
+    // The word as written first: "وقع" starts with a real و.
+    return plain(line).split(Regex("\\s+")).firstNotNullOfOrNull { w ->
+        (action(w) ?: action(w.removePrefix("و").removePrefix("ف")))?.takeIf { it != "وقوف" }
+    } ?: "كلام"
 }
 
 fun parseStory(script: String): List<StoryScene> {
