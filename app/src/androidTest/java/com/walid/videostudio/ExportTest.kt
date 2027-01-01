@@ -544,4 +544,30 @@ class ExportTest {
         assertTrue("moves", difference(early, later) > 0.005f)
         meta.release()
     }
+
+    /** The ready-made animated story, exported like the app does; the video lands in Movies/VideoStudio. */
+    @Test fun exportsDemoStory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = Store(context)
+        val empty = Project("story", "demo-story", brand = "مدير بالعربي", hd = false)
+        var n = 0
+        val scenes = storyScenes(parseStory(DEMO_STORY), store.newStage(empty.width, empty.height)) { "${n++}" }
+        val project = empty.copy(scenes = scenes, music = store.newTune().first, musicVolume = 60)
+        val soundtrack = buildSoundtrack(context, project)
+        val latch = CountDownLatch(1)
+        var error: String? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            export(context, project, prepareImages(context, project), soundtrack) { message, _ -> error = message; latch.countDown() }
+        }
+        assertTrue("export timed out", latch.await(5, TimeUnit.MINUTES))
+        assertNull(error)
+        val meta = MediaMetadataRetriever().apply { setDataSource(File(context.cacheDir, "export.mp4").absolutePath) }
+        fun frame(us: Long) = meta.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)!!
+        val length = meta.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        assertTrue("duration $length", length in 29_000..31_000)
+        assertTrue("moves", difference(frame(1_000_000), frame(4_000_000)) > 0.01f)
+        assertTrue("new scene", difference(frame(4_000_000), frame(18_000_000)) > 0.1f)
+        meta.release()
+        saveToGallery(context, File(context.cacheDir, "export.mp4"), "demo-story")
+    }
 }

@@ -437,7 +437,7 @@ private fun colorEffect(m: FloatArray): RgbMatrix {
     return RgbMatrix { _, _ -> gl }
 }
 
-private fun saveToGallery(context: Context, video: File, name: String): Uri {
+internal fun saveToGallery(context: Context, video: File, name: String): Uri {
     val values = ContentValues().apply {
         put(MediaStore.Video.Media.DISPLAY_NAME, "${name.replace(Regex("[\\\\/:*?\"<>|]"), "_")}-${System.currentTimeMillis()}.mp4")
         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")

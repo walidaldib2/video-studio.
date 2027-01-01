@@ -23,7 +23,9 @@ data class Scene(
     /** The title's first word in red and the rest white. */
     val red: Boolean = false,
     /** Colour temperature -50 (cool) .. 50 (warm). */
-    val warmth: Int = 0
+    val warmth: Int = 0,
+    /** An animated story scene (icon == STORY): the written lines that describe it. */
+    val story: String = ""
 ) {
     /** A scene with a voice clip lasts as long as the clip, rounded up to a whole video frame. */
     val frames: Int get() {

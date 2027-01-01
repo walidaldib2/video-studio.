@@ -290,4 +290,18 @@ class UiTest {
         compose.onNodeWithText("إغلاق المعاينة").performClick()
         compose.onNodeWithText("+ صور").assertExists()
     }
+
+    @Test fun makesAnimatedStoryAndShowsItsControls() {
+        val store = seed()
+        ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("قصة متحركة").performClick()
+        compose.onNodeWithText("حط المثال الجاهز").performClick()
+        compose.onNodeWithText("اعمل القصة").performClick()
+        compose.waitUntil(15_000) { store.load().size == 2 }
+        val made = store.load().last()
+        assertEquals(6, made.scenes.size)
+        assertEquals(true, made.scenes.all { it.icon == STORY })
+        compose.onNodeWithText("إغلاق المعاينة").performClick()
+        compose.onNodeWithText("+ صور").assertExists()
+    }
 }

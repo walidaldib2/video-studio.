@@ -26,6 +26,7 @@ class Cartoon(private val scene: Scene, private val project: Project) {
     private var shown = -1
     private val face = typefaceFor(project.font, project.fontFile)
     private val race by lazy { Race(face) }
+    private val story by lazy { StoryDraw(face) }
     /** Blue for the unhappy scenes, gold for the rest. */
     private val accent = if (scene.mood == "زعلان" || scene.mood == "محتار") BLUE else GOLD
     private val words = scene.text.split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -51,6 +52,7 @@ class Cartoon(private val scene: Scene, private val project: Project) {
         canvas.scale(k, k)
         val ms = frame * 1000f / FPS
         when {
+            scene.icon == STORY -> story.draw(canvas, scene, project.brand, ms, scene.frames * 1000f / FPS)
             scene.icon.startsWith(RACE) -> race.draw(canvas, scene, project.brand, frame.toFloat() / scene.frames)
             scene.icon == END_ICON -> ending(canvas, ms)
             else -> scene(canvas, ms)

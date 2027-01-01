@@ -1,5 +1,6 @@
 package com.walid.videostudio
 
+import androidx.compose.foundation.horizontalScroll
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -132,6 +133,26 @@ class MainActivity : ComponentActivity() {
                     }.onSuccess { update(projects + it); playId = it.id; openId = it.id; note = "" }
                         .onFailure { note = "معرفتش أقرا السكريبت أو الصوت" }
                 }
+            }, onStory = { brand, script, voice ->
+                scope.launch {
+                    note = "بيرسم القصة..."
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val parsed = parseStory(script)
+                            check(parsed.isNotEmpty())
+                            val empty = Project(UUID.randomUUID().toString(), brand.ifEmpty { "قصة متحركة" }, brand = brand)
+                            val sound = voice?.let { store.importAudio(it) }
+                            empty.copy(
+                                scenes = storyScenes(parsed, store.newStage(empty.width, empty.height), sound?.second ?: 0) {
+                                    UUID.randomUUID().toString()
+                                },
+                                clips = listOfNotNull(sound?.let { (path, ms) -> Clip(UUID.randomUUID().toString(), path, 0, ms, ms) }),
+                                music = store.newTune().first, musicVolume = if (sound != null) 30 else 60
+                            )
+                        }
+                    }.onSuccess { update(projects + it); playId = it.id; openId = it.id; note = "" }
+                        .onFailure { note = "معرفتش أقرا السكريبت أو الصوت" }
+                }
             }, onRace = { caption, boss, leader, brand ->
                 scope.launch {
                     note = "بيرسم الفيديو..."
@@ -208,6 +229,7 @@ class MainActivity : ComponentActivity() {
     private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
                             onCartoon: (String, String, Uri?) -> Unit,
                             onPictures: (List<Uri>, Uri?, String, String) -> Unit,
+                            onStory: (String, String, Uri?) -> Unit,
                             onRace: (String, String, String, String) -> Unit,
                             onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit,
                             onBackup: (Project, Uri) -> Unit, onRestore: (Uri) -> Unit, note: String) {
@@ -238,6 +260,8 @@ class MainActivity : ComponentActivity() {
             )
         }
         var drawing by rememberSaveable { mutableStateOf(false) }
+        var telling by rememberSaveable { mutableStateOf(false) }
+        if (telling) StoryDialog(onDismiss = { telling = false }) { brand, script, voice -> telling = false; onStory(brand, script, voice) }
         if (drawing) CartoonDialog(onDismiss = { drawing = false }) { brand, script, voice -> drawing = false; onCartoon(brand, script, voice) }
         var creating by rememberSaveable { mutableStateOf(false) }
         var picturing by rememberSaveable { mutableStateOf(false) }
@@ -273,6 +297,9 @@ class MainActivity : ComponentActivity() {
                 Icon(Icons.Rounded.AutoAwesome, null)
                 Spacer(Modifier.width(10.dp))
                 Text("اعمل فيديو", style = MaterialTheme.typography.titleLarge)
+            }
+            Button({ telling = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.large) {
+                IconLabel(Icons.Rounded.DirectionsRun, "قصة متحركة")
             }
             FilledTonalButton({ drawing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.large) {
                 IconLabel(Icons.Rounded.Draw, "فيديو رسم متحرك من سكريبت")
@@ -811,7 +838,9 @@ class MainActivity : ComponentActivity() {
         onUp: () -> Unit, onDown: () -> Unit, onSplit: () -> Unit, onDuplicate: () -> Unit,
         onImage: () -> Unit, onAudio: () -> Unit, recording: Boolean, onRecord: () -> Unit, onDelete: () -> Unit
     ) {
-        if (scene.icon.startsWith(RACE)) {
+        if (scene.icon == STORY) {
+            StoryTools(scene, busy, edit)
+        } else if (scene.icon.startsWith(RACE)) {
             val names = scene.labels.split("|")
             OutlinedTextField(names.getOrElse(0) { "" }, { v -> edit { it.copy(labels = "${v.replace("|", "")}|${names.getOrElse(1) { "" }}") } },
                 label = { Text("اسم اللي فوق") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
@@ -967,6 +996,105 @@ class MainActivity : ComponentActivity() {
             confirmButton = { Button({ onMake(caption.trim(), boss.trim(), leader.trim(), brand.trim()) }) { Text("اعمل الفيديو") } },
             dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
         )
+    }
+
+    @Composable
+    private fun StoryDialog(onDismiss: () -> Unit, onMake: (String, String, Uri?) -> Unit) {
+        var voice by remember { mutableStateOf<Uri?>(null) }
+        val pickVoice = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) voice = it }
+        var brand by rememberSaveable { mutableStateOf("") }
+        var script by rememberSaveable { mutableStateOf("") }
+        val clipboard = LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("قصة متحركة") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("شخصيات بتتحرك. الصق القصة، أو جرب المثال الجاهز.")
+                    FilledTonalButton({ script = DEMO_STORY }, Modifier.fillMaxWidth()) { Text("حط المثال الجاهز") }
+                    OutlinedTextField(script, { script = it }, label = { Text("القصة") }, minLines = 4,
+                        maxLines = 7, modifier = Modifier.fillMaxWidth())
+                    TextButton({ clipboard.setText(AnnotatedString(STORY_PROMPT)) }) { Text("انسخ الطلب لـ ChatGPT") }
+                    OutlinedTextField(brand, { brand = it }, label = { Text("اسم صفحتك") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedButton({ pickVoice.launch("audio/*") }, Modifier.fillMaxWidth()) {
+                        Text(if (voice == null) "ملف صوتك (لو عندك)" else "الصوت اتضاف")
+                    }
+                }
+            },
+            confirmButton = { Button({ onMake(brand.trim(), script, voice) }, enabled = script.isNotBlank()) { Text("اعمل القصة") } },
+            dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
+        )
+    }
+
+    /** One row of choices that scrolls sideways. */
+    @Composable
+    private fun Chips(label: String, options: List<String>, chosen: List<String>, busy: Boolean, onPick: (String) -> Unit) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { FilterChip(it in chosen, { onPick(it) }, label = { Text(it) }, enabled = !busy) }
+        }
+    }
+
+    /** Everything in an animated scene, changed by touch. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun StoryTools(scene: Scene, busy: Boolean, edit: ((Scene) -> Scene) -> Unit) {
+        val spec = decodeStory(scene.story)
+        fun set(change: (StorySpec) -> StorySpec) = edit { it.copy(story = encodeStory(change(decodeStory(it.story)))) }
+        fun actor(i: Int, change: (Actor) -> Actor) =
+            set { s -> s.copy(actors = s.actors.mapIndexed { n, a -> if (n == i) change(a) else a }) }
+        Chips("المكان", PLACES, listOf(spec.place), busy) { v -> set { it.copy(place = v) } }
+        if (spec.place == PICTURE_PLACE) Text("اختار صورتك من زرار تغيير الصورة تحت.")
+        Chips("الكاميرا", CAMERAS, listOf(spec.camera), busy) { v -> set { it.copy(camera = v) } }
+        Chips("المؤثرات", EFFECTS, spec.effects, busy) { v ->
+            set { it.copy(effects = if (v in it.effects) it.effects - v else it.effects + v) }
+        }
+        Chips("الأشياء", PROPS, spec.props.map { it.name }, busy) { v ->
+            set { s -> s.copy(props = if (s.props.any { it.name == v }) s.props.filterNot { it.name == v } else s.props + Prop(v)) }
+        }
+        spec.props.forEach { prop ->
+            Text("مكان ${prop.name}")
+            Slider(prop.x.toFloat(), { v -> set { s -> s.copy(props = s.props.map { if (it.name == prop.name) it.copy(x = v.toInt()) else it }) } },
+                valueRange = 0f..100f, enabled = !busy)
+        }
+        var open by rememberSaveable(scene.id) { mutableStateOf(-1) }
+        spec.actors.forEachIndexed { i, a ->
+            OutlinedButton({ open = if (open == i) -1 else i }, Modifier.fillMaxWidth()) {
+                Text("${a.name.ifBlank { "شخصية ${i + 1}" }} · ${a.color} · ${a.action}")
+            }
+            if (open == i) {
+                // Its own state, so spaces can be typed although the stored line is trimmed.
+                var name by remember(scene.id, i) { mutableStateOf(a.name) }
+                OutlinedTextField(name, { v -> name = v; actor(i) { it.copy(name = v) } },
+                    label = { Text("الاسم") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                Chips("اللون", COLOR_NAMES, listOf(a.color), busy) { v -> actor(i) { it.copy(color = v) } }
+                Chips("الحركة", ACTIONS, listOf(a.action), busy) { v -> actor(i) { it.copy(action = v) } }
+                val heights = a.action == "طلوع" || a.action == "متعلق"
+                Text(if (heights) "يبدأ من ارتفاع" else "يبدأ من (شمال ← يمين)")
+                Slider(a.from.toFloat(), { v -> actor(i) { it.copy(from = v.toInt()) } }, valueRange = 0f..100f, enabled = !busy)
+                Text(if (heights) "يوصل لارتفاع" else "يروح لحد")
+                Slider(a.to.toFloat(), { v -> actor(i) { it.copy(to = v.toInt()) } }, valueRange = 0f..100f, enabled = !busy)
+                Text("توقيت الحركة جوه المشهد")
+                RangeSlider(a.start.toFloat()..a.end.toFloat(),
+                    { r -> actor(i) { it.copy(start = r.start.toInt(), end = r.endInclusive.toInt()) } },
+                    valueRange = 0f..100f, enabled = !busy)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(a.up, { actor(i) { it.copy(up = !it.up) } }, label = { Text("فوق الحيطة") }, enabled = !busy)
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ open = -1; set { s -> s.copy(actors = s.actors.filterIndexed { n, _ -> n != i }) } }, enabled = !busy) {
+                        Text("امسح الشخصية")
+                    }
+                }
+            }
+        }
+        FilledTonalButton({
+            open = spec.actors.size
+            set { it.copy(actors = it.actors + Actor(color = COLOR_NAMES[it.actors.size % COLOR_NAMES.size])) }
+        }, Modifier.fillMaxWidth(), enabled = !busy && spec.actors.size < 8) { Text("+ شخصية") }
+        var title by remember(scene.id) { mutableStateOf(spec.title) }
+        OutlinedTextField(title, { v -> title = v; set { it.copy(title = v.trim()) } },
+            label = { Text("جملة كبيرة في النص (اختياري)") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
     }
 
     @Composable

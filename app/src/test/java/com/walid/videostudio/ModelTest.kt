@@ -296,4 +296,30 @@ class ModelTest {
         assertEquals(true, loudest in 3000..20000)
         assertEquals(true, kotlin.math.abs(tune.first().toInt()) < 50 && kotlin.math.abs(tune.last().toInt()) < 200)
     }
+
+    @Test fun readsTheReadyStory() {
+        val scenes = parseStory(DEMO_STORY)
+        assertEquals(6, scenes.size)
+        assertEquals(3, scenes[0].spec.actors.size)
+        assertEquals(Actor("أنت", "أبيض", "طلوع", 5, 40), scenes[0].spec.actors[0])
+        assertEquals("مسك السلم", scenes[0].spec.actors[1].action)
+        assertEquals("the place carries on", WALL_PLACE, scenes[1].spec.place)
+        assertTrue(scenes[3].spec.actors[0].up)
+        assertEquals("تمسك باللي فضل جنبك وقت الشدة", scenes[5].spec.title)
+        scenes.forEach { assertEquals(it.spec, decodeStory(encodeStory(it.spec))) }
+    }
+
+    @Test fun readsAStoryWrittenAsPlainLines() {
+        val scenes = parseStory("الموظف يجري على المكتب\nوالمدير وقع من على الكرسي")
+        assertEquals(2, scenes.size)
+        assertEquals("جري", scenes[0].spec.actors[0].action)
+        assertEquals("وقوع", scenes[1].spec.actors[0].action)
+    }
+
+    @Test fun toleratesLooseWriting() {
+        val spec = decodeStory("**المكان:** المكتب\nشخصية: سعيد, ازرق, يمشى, ٢٠%, ٨٠\nالأشياء: الكرسي ٣٠")
+        assertEquals("مكتب", spec.place)
+        assertEquals(Actor("سعيد", "أزرق", "مشي", 20, 80), spec.actors[0])
+        assertEquals(listOf(Prop("كرسي", 30)), spec.props)
+    }
 }
