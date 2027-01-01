@@ -261,7 +261,7 @@ class UiTest {
     @Test fun pictureVideoNeedsPictures() {
         seed()
         ActivityScenario.launch(MainActivity::class.java)
-        compose.onNodeWithText("فيديو من صور وسكريبت").performClick()
+        compose.onNodeWithText("اعمل فيديو").performClick()
         compose.onNodeWithText("2. اختار الصور بالترتيب").assertExists()
         compose.onNodeWithText("اعمل الفيديو").assertIsNotEnabled()
     }
@@ -269,6 +269,7 @@ class UiTest {
     @Test fun makesBossAndLeaderVideo() {
         val store = seed()
         ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("أنواع تانية").performClick()
         compose.onNodeWithText("مدير ولا قائد").performClick()
         compose.onNodeWithText("اعمل الفيديو").performClick()
         compose.waitUntil(20_000) { store.load().size == 2 }
@@ -278,6 +279,7 @@ class UiTest {
     @Test fun makesDrawnVideoFromScript() {
         val store = seed()
         ActivityScenario.launch(MainActivity::class.java)
+        compose.onNodeWithText("أنواع تانية").performClick()
         compose.onNodeWithText("فيديو رسم متحرك من سكريبت").performClick()
         compose.onNodeWithText("الصق السكريبت هنا").performTextInput("مرتبك قليل؟ كلم المدير.")
         compose.onNodeWithText("اعمل الفيديو").performClick()

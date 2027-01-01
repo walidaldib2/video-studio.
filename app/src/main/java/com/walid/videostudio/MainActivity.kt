@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
     private fun App(store: Store) {
         var projects by remember { mutableStateOf(store.load()) }
         var openId by rememberSaveable { mutableStateOf<String?>(null) }
+        // A video that was just made from pictures opens already playing.
+        var playId by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         var note by remember { mutableStateOf("") }
         fun update(next: List<Project>) {
@@ -148,6 +150,7 @@ class MainActivity : ComponentActivity() {
                             val sound = voice?.let { store.importAudio(it) }
                             var made = Project(UUID.randomUUID().toString(), brand.ifEmpty { "فيديو جديد" },
                                 effects = 1, textSize = 0, brand = brand)
+                            made = made.copy(music = store.newTune().first, musicVolume = if (sound != null) 30 else 75)
                             val scenes = pictureScenes(images, script, sound?.second ?: 0) { UUID.randomUUID().toString() }
                             made = made.copy(scenes = scenes, clips = listOfNotNull(sound?.let { (path, ms) ->
                                 Clip(UUID.randomUUID().toString(), path, 0, ms, ms)
@@ -156,7 +159,7 @@ class MainActivity : ComponentActivity() {
                                 Scene(UUID.randomUUID().toString(), store.newEndCard(brand, "تابعنا للمزيد", made),
                                     move = 0, strength = 0, transition = FADE))
                         }
-                    }.onSuccess { update(projects + it); openId = it.id; note = "" }
+                    }.onSuccess { update(projects + it); playId = it.id; openId = it.id; note = "" }
                         .onFailure { note = "معرفتش أفتح الصور أو الصوت" }
                 }
             }, onRename = { id, name ->
@@ -186,7 +189,7 @@ class MainActivity : ComponentActivity() {
             fun current() = projects.first { it.id == open.id }
             CompositionLocalProvider(LocalUndo provides Undo(history.canUndo, history.canRedo,
                 { history.undo(current())?.let(::replace) }, { history.redo(current())?.let(::replace) })) {
-                Editor(store, open, onBack = { openId = null }) { change ->
+                Editor(store, open, playId == open.id, onPlaying = { playId = null }, onBack = { openId = null }) { change ->
                     val before = current()
                     val after = change(before)
                     history.record(before, after, SystemClock.uptimeMillis())
@@ -234,6 +237,7 @@ class MainActivity : ComponentActivity() {
         var creating by rememberSaveable { mutableStateOf(false) }
         var picturing by rememberSaveable { mutableStateOf(false) }
         var racing by rememberSaveable { mutableStateOf(false) }
+        var more by rememberSaveable { mutableStateOf(false) }
         if (racing) RaceDialog(onDismiss = { racing = false }) { caption, boss, leader, brand ->
             racing = false
             onRace(caption, boss, leader, brand)
@@ -259,19 +263,27 @@ class MainActivity : ComponentActivity() {
                     Icon(Icons.Rounded.Restore, "استرجاع مشروع من نسخة احتياطية")
                 }
             }
-            Button({ picturing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
-                IconLabel(Icons.Rounded.AutoAwesome, "فيديو من صور وسكريبت")
+            // One obvious way in; the other kinds of video stay out of the way until asked for.
+            Button({ picturing = true }, Modifier.fillMaxWidth().height(72.dp), shape = MaterialTheme.shapes.large) {
+                Icon(Icons.Rounded.AutoAwesome, null)
+                Spacer(Modifier.width(10.dp))
+                Text("اعمل فيديو", style = MaterialTheme.typography.titleLarge)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ racing = true }, Modifier.weight(1f), shape = MaterialTheme.shapes.medium) {
-                    IconLabel(Icons.Rounded.DirectionsRun, "مدير ولا قائد")
-                }
-                OutlinedButton({ creating = true }, Modifier.weight(1f), shape = MaterialTheme.shapes.medium) {
-                    IconLabel(Icons.Rounded.Add, "مشروع جديد")
-                }
+            TextButton({ more = !more }, Modifier.align(Alignment.CenterHorizontally)) {
+                IconLabel(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "أنواع تانية")
             }
-            FilledTonalButton({ drawing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium) {
-                IconLabel(Icons.Rounded.Draw, "فيديو رسم متحرك من سكريبت")
+            if (more) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ racing = true }, Modifier.weight(1f), shape = MaterialTheme.shapes.medium) {
+                        IconLabel(Icons.Rounded.DirectionsRun, "مدير ولا قائد")
+                    }
+                    OutlinedButton({ creating = true }, Modifier.weight(1f), shape = MaterialTheme.shapes.medium) {
+                        IconLabel(Icons.Rounded.Add, "مشروع جديد")
+                    }
+                }
+                OutlinedButton({ drawing = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+                    IconLabel(Icons.Rounded.Draw, "فيديو رسم متحرك من سكريبت")
+                }
             }
             if (note.isNotEmpty()) Text(note)
             Text(if (projects.isEmpty()) "لسه مفيش مشاريع. ابدأ من فوق." else "مشاريعي",
@@ -321,7 +333,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Editor(store: Store, project: Project, onBack: () -> Unit, change: ((Project) -> Project) -> Unit) {
+    private fun Editor(store: Store, project: Project, playNow: Boolean, onPlaying: () -> Unit, onBack: () -> Unit,
+                       change: ((Project) -> Project) -> Unit) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var preparing by remember { mutableStateOf(false) }
@@ -342,7 +355,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        var previewing by remember { mutableStateOf(false) }
+        var previewing by remember { mutableStateOf(playNow) }
+        LaunchedEffect(Unit) { onPlaying() }
         var timeline by rememberSaveable { mutableStateOf(false) }
         var templates by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Template?>(null) }
