@@ -210,8 +210,8 @@ class Store(private val context: Context) {
         android.graphics.Canvas(bitmap).drawPaint(android.graphics.Paint().apply {
             isDither = true
             shader = android.graphics.LinearGradient(0f, 0f, 0f, height.toFloat(),
-                intArrayOf(0xFF0B0A08.toInt(), 0xFF2E2710.toInt(), 0xFF4A3D17.toInt(), 0xFF17130A.toInt()),
-                floatArrayOf(0f, 0.3f, 0.52f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                intArrayOf(0xFF100C04.toInt(), 0xFF2C210B.toInt(), 0xFF1F1808.toInt(), 0xFF040302.toInt(), 0xFF000000.toInt()),
+                floatArrayOf(0f, 0.22f, 0.55f, 0.68f, 1f), android.graphics.Shader.TileMode.CLAMP)
         })
         target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
         bitmap.recycle()

@@ -3,7 +3,8 @@ package com.walid.videostudio
 /** One scene of a drawn video, as written in the script. */
 data class CartoonScene(val text: String, val labels: String, val icon: String, val people: Int, val mood: String)
 
-val ICON_NAMES = listOf("سهم طالع", "سهم واقف", "أعمدة", "ميزان", "سؤال", "تقويم", "عين", "ساعة", "قلب", "صح", "غلط", "لمبة", "فلوس", "نجمة", "ورقة", "ناس", "مبنى", "درع", "تحذير")
+val ICON_NAMES = listOf("سهم طالع", "سهم واقف", "أعمدة", "ميزان", "سؤال", "تقويم", "عين", "ساعة", "قلب", "صح", "غلط", "لمبة", "فلوس", "نجمة", "ورقة", "ناس", "مبنى", "درع", "تحذير",
+    "كلمة حق", "مخ", "يافطة", "قفل", "ترابيزة", "رسايل")
 val MOOD_NAMES = listOf("عادي", "سعيد", "زعلان", "محتار", "بيشاور")
 const val END_ICON = "ختام"
 
@@ -40,6 +41,12 @@ private val ICON_WORDS = listOf(
     "غلط" to "غلط ممنوع بلاش مشكله",
     "صح" to "صح اعمل خطوه",
     "قلب" to "حب قلب راحه",
+    "ترابيزة" to "ترابيزه يقلبوا",
+    "كلمة حق" to "حق حقك بحقك اعتراف اعترافهم",
+    "قفل" to "صعب يعترف مستحيل",
+    "يافطة" to "مصلحه مصلحته مصلحتهم يختار بيختار",
+    "مخ" to "عقل عقله تفكير الانسان",
+    "رسايل" to "نقاش نقاشات شرح شرحت تشرح",
     "أعمدة" to "ارقام نتايج شغلك عمله انجاز مجتهد",
     "سؤال" to "سؤال مين ازاي ليه هل كيف"
 )
@@ -151,9 +158,10 @@ fun readingSeconds(text: String): Int =
     ((text.split(Regex("\\s+")).count { it.isNotEmpty() } * 450 + 999) / 1000).coerceIn(2, 30)
 
 /** The scenes of a new drawn video, all on the same stage picture, with a closing card if the page has a name. */
-fun cartoonScenes(parsed: List<CartoonScene>, stage: String, brand: String, newId: () -> String): List<Scene> {
-    val scenes = parsed.map {
-        Scene(newId(), stage, it.text, readingSeconds(it.text), move = 4, transition = DISSOLVE,
+fun cartoonScenes(parsed: List<CartoonScene>, stage: String, brand: String, voiceMs: Long = 0, newId: () -> String): List<Scene> {
+    val shares = if (voiceMs > 0) sharedSeconds(parsed.map { it.text.length + 8 }, voiceMs) else null
+    val scenes = parsed.mapIndexed { i, it ->
+        Scene(newId(), stage, it.text, shares?.get(i) ?: readingSeconds(it.text), move = 4, transition = DISSOLVE,
             cartoon = true, icon = it.icon, people = it.people, mood = it.mood, labels = it.labels)
     }
     if (brand.isBlank()) return scenes

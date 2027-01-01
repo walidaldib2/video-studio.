@@ -11,7 +11,10 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val GOLD = Color.rgb(232, 190, 80)
+private val GOLD = Color.rgb(240, 186, 56)
+private val BLUE = Color.rgb(86, 164, 255)
+/** Where the people stand; the talk goes under this line. */
+private const val GROUND = 622f
 
 /**
  * The drawn layer of a cartoon scene: page name, drawing that draws itself, popping labels,
@@ -23,6 +26,8 @@ class Cartoon(private val scene: Scene, private val project: Project) {
     private var shown = -1
     private val face = typefaceFor(project.font, project.fontFile)
     private val race by lazy { Race(face) }
+    /** Blue for the unhappy scenes, gold for the rest. */
+    private val accent = if (scene.mood == "زعلان" || scene.mood == "محتار") BLUE else GOLD
     private val words = scene.text.split(Regex("\\s+")).filter { it.isNotEmpty() }
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -54,39 +59,42 @@ class Cartoon(private val scene: Scene, private val project: Project) {
     }
 
     private fun scene(canvas: Canvas, ms: Float) {
-        if (project.brand.isNotBlank()) text(canvas, project.brand, 288f, 125f, 26f, GOLD, 210)
-        sunburst(canvas, 288f, 330f, ms)
-        drawing(canvas, ms)
+        page(canvas)
         labels(canvas, ms)
+        drawing(canvas, ms)
         talk(canvas, ms)
-        stroke(GOLD, 2f, 90)
-        canvas.drawLine(35f, 880f, 540f, 880f, stroke(Color.WHITE, 4f, 200))
-        if (scene.people == 2) {
-            person(canvas, 440f, -1, scene.mood, ms, true)
-            person(canvas, 140f, 1, if (scene.mood == "سعيد") "سعيد" else "عادي", ms, false)
-        } else person(canvas, 288f, -1, scene.mood, ms, true)
+        canvas.drawLine(22f, GROUND, 554f, GROUND, stroke(Color.WHITE, 2.5f, 210))
+        standing(canvas, 436f, -1, scene.mood, ms, true)
+        standing(canvas, 130f, 1, if (scene.mood == "سعيد") "سعيد" else "عادي", ms, false)
+    }
+
+    /** The page name with its little ring, at the top. */
+    private fun page(canvas: Canvas) {
+        if (project.brand.isBlank()) return
+        text(canvas, project.brand, 276f, 106f, 28f, Color.WHITE, 230, width = 300f)
+        ink.textSize = 28f
+        canvas.drawCircle(276f + minOf(ink.measureText(project.brand), 300f) / 2 + 18, 97f, 9f, stroke(Color.WHITE, 2.5f, 230))
+    }
+
+    /** A person on the ground line, a little smaller than it is drawn. */
+    private fun standing(canvas: Canvas, x: Float, side: Int, mood: String, ms: Float, speaks: Boolean) {
+        canvas.save()
+        canvas.translate(x, GROUND)
+        canvas.scale(0.74f, 0.74f)
+        canvas.translate(-x, -880f)
+        person(canvas, x, side, mood, ms, speaks)
+        canvas.restore()
     }
 
     private fun ending(canvas: Canvas, ms: Float) {
-        // A graduation cap above the page name.
-        val cap = Path().apply {
-            moveTo(238f, 205f); lineTo(288f, 182f); lineTo(338f, 205f); lineTo(288f, 228f); close()
-            moveTo(258f, 216f); lineTo(258f, 244f); quadTo(288f, 262f, 318f, 244f); lineTo(318f, 216f)
-            moveTo(338f, 205f); lineTo(338f, 246f)
-        }
-        trace(canvas, cap, ms / 800f, stroke(GOLD, 5f))
-        pop(canvas, 288f, 330f, 0f, (ms - 200) / 350f) { text(canvas, project.brand, 0f, 25f, 72f, GOLD, width = 500f) }
-        trace(canvas, Path().apply { moveTo(168f, 385f); lineTo(408f, 385f) }, (ms - 500) / 500f, stroke(GOLD, 4f))
-        text(canvas, scene.title, 288f, 440f, 30f, Color.WHITE, alpha((ms - 700) / 400f), width = 500f)
-        pop(canvas, 288f, 515f, -2f, (ms - 900) / 350f) { pill(canvas, "تابعنا", 30f, filled = true) }
-        pop(canvas, 288f, 600f, 2f, (ms - 1200) / 350f) { pill(canvas, "ابعته لحد محتاج يسمعه +", 26f, filled = false) }
-        canvas.save()
-        canvas.translate(170f, 730f)
-        canvas.scale(0.55f, 0.55f)
-        trace(canvas, clock(ms), (ms - 1000) / 700f, stroke(GOLD, 8f))
-        canvas.restore()
-        canvas.drawLine(35f, 880f, 540f, 880f, stroke(Color.WHITE, 4f, 200))
-        person(canvas, 420f, -1, "بيشاور", ms, false)
+        val ring = Path().apply { addCircle(288f, 318f, 48f, Path.Direction.CW) }
+        trace(canvas, ring, ms / 700f, stroke(GOLD, 6f))
+        pop(canvas, 288f, 420f, 0f, (ms - 200) / 350f) { text(canvas, project.brand, 0f, 25f, 78f, Color.WHITE, width = 500f) }
+        trace(canvas, Path().apply { moveTo(202f, 468f); quadTo(288f, 458f, 374f, 466f) }, (ms - 500) / 500f, stroke(GOLD, 5f))
+        pop(canvas, 288f, 515f, 0f, (ms - 800) / 350f) { pill(canvas, "تابعنا", 28f, filled = true, color = GOLD) }
+        canvas.drawLine(22f, GROUND, 554f, GROUND, stroke(Color.WHITE, 2.5f, 210))
+        pop(canvas, 288f, 680f, 0f, (ms - 1100) / 350f) { pill(canvas, "ابعته لحد محتاج يفهم", 24f, filled = false, color = Color.WHITE) }
+        text(canvas, scene.title, 288f, 750f, 34f, Color.WHITE, alpha((ms - 1400) / 400f), width = 500f)
     }
 
     private fun alpha(k: Float) = (255 * k.coerceIn(0f, 1f)).toInt()
@@ -139,35 +147,23 @@ class Cartoon(private val scene: Scene, private val project: Project) {
         canvas.restore()
     }
 
-    private fun pill(canvas: Canvas, value: String, size: Float, filled: Boolean) {
+    private fun pill(canvas: Canvas, value: String, size: Float, filled: Boolean, color: Int) {
         ink.textSize = size
-        val half = minOf(ink.measureText(value), 420f) / 2 + 24
-        val box = RectF(-half, -size * 0.95f, half, size * 0.95f)
+        val half = minOf(ink.measureText(value), 420f) / 2 + 22
+        val box = RectF(-half, -size * 0.9f, half, size * 0.9f)
         ink.style = Paint.Style.FILL
-        ink.color = if (filled) GOLD else Color.rgb(24, 20, 10)
-        ink.alpha = if (filled) 255 else 220
-        canvas.drawRoundRect(box, size, size, ink)
-        canvas.drawRoundRect(box, size, size, stroke(GOLD, 3f))
-        text(canvas, value, 0f, size * 0.35f, size, if (filled) Color.rgb(35, 26, 0) else Color.WHITE, width = 420f)
+        ink.color = if (filled) color else Color.rgb(16, 13, 6)
+        canvas.drawRoundRect(box, 14f, 14f, ink)
+        canvas.drawRoundRect(box, 14f, 14f, stroke(color, 2.5f))
+        text(canvas, value, 0f, size * 0.34f, size, if (filled) Color.rgb(35, 26, 0) else color, width = 420f)
     }
 
     private fun labels(canvas: Canvas, ms: Float) {
         val labels = scene.labels.split("|", "،", "/").map { it.trim() }.filter { it.isNotEmpty() }.take(2)
         labels.forEachIndexed { i, label ->
-            val x = if (labels.size == 1) 288f else if (i == 0) 400f else 176f
-            pop(canvas, x, 185f + 30f * i, if (i == 0) -6f else 6f, (ms - 300 - 600 * i) / 350f) {
-                pill(canvas, label, 28f, filled = false)
+            pop(canvas, 288f, if (labels.size == 1) 310f else 262f + 56f * i, 0f, (ms - 300 - 600 * i) / 350f) {
+                pill(canvas, label, 30f, filled = false, color = accent)
             }
-        }
-    }
-
-    private fun sunburst(canvas: Canvas, x: Float, y: Float, ms: Float) {
-        val paint = stroke(GOLD, 2f, 35)
-        for (i in 0 until 24) {
-            val a = i * PI / 12 + ms / 9000.0
-            val dx = cos(a).toFloat()
-            val dy = sin(a).toFloat()
-            canvas.drawLine(x + dx * 118, y + dy * 118, x + dx * (if (i % 2 == 0) 170 else 145), y + dy * (if (i % 2 == 0) 170 else 145), paint)
         }
     }
 
@@ -175,19 +171,41 @@ class Cartoon(private val scene: Scene, private val project: Project) {
         if (scene.icon.isEmpty()) return
         val part = (ms - 100) / 900f
         canvas.save()
-        canvas.translate(288f, 330f + 4f * sin(ms / 420f))
+        canvas.translate(288f, 430f + 4f * sin(ms / 420f))
+        canvas.scale(0.72f, 0.72f)
         if (scene.icon == "سؤال" || scene.icon.any(Char::isDigit)) {
             val value = if (scene.icon == "سؤال") "؟" else scene.icon
             ink.textSize = if (value.length <= 2) 190f else 100f
             val path = Path()
             ink.getTextPath(value, 0, value.length, 0f, ink.textSize * 0.35f, path)
-            trace(canvas, path, part, stroke(GOLD, 5f))
+            trace(canvas, path, part, stroke(accent, 6f))
             ink.style = Paint.Style.FILL
-            ink.color = GOLD
+            ink.color = accent
             ink.alpha = alpha((part - 1f) * 3)
             if (ink.alpha > 0) canvas.drawPath(path, ink)
-        } else trace(canvas, icon(scene.icon, ms), part, stroke(GOLD, 6f))
+        } else {
+            trace(canvas, icon(scene.icon, ms), part, stroke(accent, 7f))
+            // A white inner part over the coloured outline.
+            trace(canvas, inside(scene.icon), part - 0.4f, stroke(Color.WHITE, 5f))
+        }
         canvas.restore()
+    }
+
+    private fun inside(name: String) = Path().apply {
+        fun poly(vararg v: Float) {
+            moveTo(v[0], v[1])
+            for (i in 2 until v.size step 2) lineTo(v[i], v[i + 1])
+        }
+        when (name) {
+            "كلمة حق" -> {
+                poly(0f, -55f, 0f, 30f); poly(-25f, 30f, 25f, 30f); poly(-50f, -38f, 50f, -38f)
+                for (x in floatArrayOf(-50f, 50f)) { poly(x - 20, 0f, x, -38f, x + 20, 0f); moveTo(x - 20, 0f); quadTo(x, 20f, x + 20, 0f) }
+            }
+            "مخ" -> {
+                poly(0f, -62f, 0f, 60f)
+                for (s in intArrayOf(-1, 1)) { moveTo(20f * s, -38f); quadTo(52f * s, -28f, 30f * s, -6f); moveTo(52f * s, 12f); quadTo(22f * s, 20f, 40f * s, 40f) }
+            }
+        }
     }
 
     /** Line drawings on a -100..100 square. */
@@ -245,6 +263,36 @@ class Cartoon(private val scene: Scene, private val project: Project) {
                 p.cubicTo(-45f, 68f, -72f, 25f, -72f, -62f); p.close()
                 poly(-32f, 0f, -8f, 26f, 36f, -26f)
             }
+            "كلمة حق" -> {
+                p.addRoundRect(RectF(-92f, -80f, 92f, 55f), 24f, 24f, Path.Direction.CW)
+                poly(-40f, 55f, -55f, 92f, -5f, 55f)
+            }
+            "مخ" -> for (s in intArrayOf(-1, 1)) {
+                p.moveTo(0f, -62f)
+                p.cubicTo(30f * s, -95f, 85f * s, -65f, 70f * s, -30f)
+                p.cubicTo(105f * s, -12f, 100f * s, 35f, 68f * s, 40f)
+                p.cubicTo(70f * s, 80f, 20f * s, 88f, 0f, 60f)
+            }
+            "يافطة" -> {
+                poly(0f, -92f, 0f, 88f); poly(-30f, 88f, 30f, 88f)
+                poly(0f, -75f, -70f, -75f, -95f, -53f, -70f, -31f, 0f, -31f)
+                poly(0f, -12f, 70f, -12f, 95f, 10f, 70f, 32f, 0f, 32f)
+            }
+            "قفل" -> {
+                p.addRoundRect(RectF(-68f, -12f, 68f, 90f), 16f, 16f, Path.Direction.CW)
+                p.moveTo(-40f, -12f); p.lineTo(-40f, -45f); p.cubicTo(-40f, -105f, 40f, -105f, 40f, -45f); p.lineTo(40f, -12f)
+                circle(0f, 30f, 14f); poly(0f, 44f, 0f, 62f)
+            }
+            "ترابيزة" -> {
+                val turn = 0.28f + 0.1f * sin(ms / 300f)
+                poly(-75f, -75f * turn, 75f, 75f * turn)
+                poly(-52f, -52f * turn, -62f, 55f); poly(52f, 52f * turn, 42f, 80f)
+                p.moveTo(-70f, -45f); p.quadTo(0f, -112f, 72f, -40f); poly(48f, -45f, 72f, -40f, 72f, -66f)
+            }
+            "رسايل" -> {
+                p.addRoundRect(RectF(-95f, -65f, 20f, 15f), 18f, 18f, Path.Direction.CW); poly(-70f, 15f, -78f, 44f, -45f, 15f)
+                p.addRoundRect(RectF(-10f, -15f, 95f, 60f), 18f, 18f, Path.Direction.CW); poly(70f, 60f, 80f, 88f, 45f, 60f)
+            }
             "تحذير" -> { poly(0f, -85f, 95f, 78f, -95f, 78f, 0f, -85f); poly(0f, -28f, 0f, 28f); circle(0f, 52f, 6f) }
             "قلب" -> {
                 p.moveTo(0f, 80f)
@@ -300,7 +348,7 @@ class Cartoon(private val scene: Scene, private val project: Project) {
     private fun talk(canvas: Canvas, ms: Float) {
         if (words.isEmpty()) return
         val current = wordAt(words, ms / speechMs)
-        ink.textSize = 38f
+        ink.textSize = 44f
         ink.style = Paint.Style.FILL
         val space = 11f
         val lines = mutableListOf(mutableListOf<Int>())
@@ -313,13 +361,13 @@ class Cartoon(private val scene: Scene, private val project: Project) {
         }
         val page = lines.indexOfFirst { current in it } / 2
         lines.drop(page * 2).take(2).forEachIndexed { row, ids ->
-            ink.textSize = 38f
+            ink.textSize = 44f
             val wide = ids.sumOf { ink.measureText(words[it]).toDouble() }.toFloat() + space * (ids.size - 1)
-            val y = 570f + row * 56
+            val y = 712f + row * 62
             // Arabic reads from the right.
             var right = 288f + wide / 2
             ids.forEach { i ->
-                ink.textSize = 38f
+                ink.textSize = 44f
                 val w = ink.measureText(words[i])
                 val x = right - w / 2
                 ink.style = Paint.Style.STROKE
@@ -328,8 +376,7 @@ class Cartoon(private val scene: Scene, private val project: Project) {
                 ink.alpha = 170
                 canvas.drawText(words[i], x, y, ink)
                 val color = if (i == current) GOLD else Color.WHITE
-                text(canvas, words[i], x, y, 38f, color, if (i > current) 95 else 255)
-                if (i == current) canvas.drawLine(x - w / 2, y + 14, x + w / 2, y + 14, stroke(GOLD, 4f))
+                text(canvas, words[i], x, y, 44f, color, if (i > current) 95 else 255)
                 right -= w + space
             }
         }

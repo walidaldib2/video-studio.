@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                 val p = Project(UUID.randomUUID().toString(), name, effects = 1)
                 update(projects + p)
                 openId = p.id
-            }, onCartoon = { brand, script ->
+            }, onCartoon = { brand, script, voice ->
                 scope.launch {
                     note = "بيرسم الفيديو..."
                     runCatching {
@@ -119,13 +119,18 @@ class MainActivity : ComponentActivity() {
                             val parsed = parseCartoon(script)
                             check(parsed.isNotEmpty())
                             val empty = Project(UUID.randomUUID().toString(), brand.ifEmpty { parsed.first().text.take(30) },
-                                effects = 1, brand = brand)
-                            empty.copy(scenes = cartoonScenes(parsed, store.newStage(empty.width, empty.height), brand) {
-                                UUID.randomUUID().toString()
-                            })
+                                brand = brand)
+                            val sound = voice?.let { store.importAudio(it) }
+                            empty.copy(
+                                scenes = cartoonScenes(parsed, store.newStage(empty.width, empty.height), brand, sound?.second ?: 0) {
+                                    UUID.randomUUID().toString()
+                                },
+                                clips = listOfNotNull(sound?.let { (path, ms) -> Clip(UUID.randomUUID().toString(), path, 0, ms, ms) }),
+                                music = if (sound == null) store.newTune().first else "", musicVolume = 60
+                            )
                         }
-                    }.onSuccess { update(projects + it); openId = it.id; note = "" }
-                        .onFailure { note = "معرفتش أقرا السكريبت" }
+                    }.onSuccess { update(projects + it); playId = it.id; openId = it.id; note = "" }
+                        .onFailure { note = "معرفتش أقرا السكريبت أو الصوت" }
                 }
             }, onRace = { caption, boss, leader, brand ->
                 scope.launch {
@@ -201,7 +206,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ProjectList(projects: List<Project>, onOpen: (String) -> Unit, onCreate: (String) -> Unit,
-                            onCartoon: (String, String) -> Unit,
+                            onCartoon: (String, String, Uri?) -> Unit,
                             onPictures: (List<Uri>, Uri?, String, String) -> Unit,
                             onRace: (String, String, String, String) -> Unit,
                             onRename: (String, String) -> Unit, onDelete: (String) -> Unit, onCopy: (Project) -> Unit,
@@ -233,7 +238,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         var drawing by rememberSaveable { mutableStateOf(false) }
-        if (drawing) CartoonDialog(onDismiss = { drawing = false }) { brand, script -> drawing = false; onCartoon(brand, script) }
+        if (drawing) CartoonDialog(onDismiss = { drawing = false }) { brand, script, voice -> drawing = false; onCartoon(brand, script, voice) }
         var creating by rememberSaveable { mutableStateOf(false) }
         var picturing by rememberSaveable { mutableStateOf(false) }
         var racing by rememberSaveable { mutableStateOf(false) }
@@ -269,6 +274,9 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.width(10.dp))
                 Text("اعمل فيديو", style = MaterialTheme.typography.titleLarge)
             }
+            FilledTonalButton({ drawing = true }, Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.large) {
+                IconLabel(Icons.Rounded.Draw, "فيديو رسم متحرك من سكريبت")
+            }
             TextButton({ more = !more }, Modifier.align(Alignment.CenterHorizontally)) {
                 IconLabel(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, "أنواع تانية")
             }
@@ -280,9 +288,6 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton({ creating = true }, Modifier.weight(1f), shape = MaterialTheme.shapes.medium) {
                         IconLabel(Icons.Rounded.Add, "مشروع جديد")
                     }
-                }
-                OutlinedButton({ drawing = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-                    IconLabel(Icons.Rounded.Draw, "فيديو رسم متحرك من سكريبت")
                 }
             }
             if (note.isNotEmpty()) Text(note)
@@ -473,7 +478,7 @@ class MainActivity : ComponentActivity() {
             confirmButton = { TextButton({ settings = false }) { Text("تم") } }
         )
         // An empty project has no pictures to give the script to, so the script draws the video.
-        if (drawingHere) CartoonDialog(onDismiss = { drawingHere = false }) { brand, text ->
+        if (drawingHere) CartoonDialog(onDismiss = { drawingHere = false }) { brand, text, voice ->
             drawingHere = false
             scope.launch {
                 preparing = true
@@ -481,11 +486,14 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         val parsed = parseCartoon(text)
                         check(parsed.isNotEmpty())
-                        cartoonScenes(parsed, store.newStage(project.width, project.height), brand) { UUID.randomUUID().toString() }
+                        val sound = voice?.let { store.importAudio(it) }
+                        cartoonScenes(parsed, store.newStage(project.width, project.height), brand, sound?.second ?: 0) {
+                            UUID.randomUUID().toString()
+                        } to sound?.let { (path, ms) -> Clip(UUID.randomUUID().toString(), path, 0, ms, ms) }
                     }.getOrNull()
                 }
                 if (made == null) message = "معرفتش أقرا السكريبت"
-                else change { it.copy(scenes = made, brand = brand, effects = 1) }
+                else change { it.copy(scenes = made.first, brand = brand, clips = it.clips + listOfNotNull(made.second)) }
                 preparing = false
             }
         }
@@ -962,7 +970,9 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun CartoonDialog(onDismiss: () -> Unit, onMake: (String, String) -> Unit) {
+    private fun CartoonDialog(onDismiss: () -> Unit, onMake: (String, String, Uri?) -> Unit) {
+        var voice by remember { mutableStateOf<Uri?>(null) }
+        val pickVoice = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) voice = it }
         var brand by rememberSaveable { mutableStateOf("") }
         var script by rememberSaveable { mutableStateOf("") }
         val clipboard = LocalClipboardManager.current
@@ -976,9 +986,12 @@ class MainActivity : ComponentActivity() {
                     OutlinedTextField(script, { script = it }, label = { Text("الصق السكريبت هنا") }, minLines = 5,
                         maxLines = 8, modifier = Modifier.fillMaxWidth())
                     TextButton({ clipboard.setText(AnnotatedString(CARTOON_PROMPT)) }) { Text("انسخ الطلب لـ ChatGPT") }
+                    OutlinedButton({ pickVoice.launch("audio/*") }, Modifier.fillMaxWidth()) {
+                        Text(if (voice == null) "ملف صوتك (لو عندك)" else "الصوت اتضاف")
+                    }
                 }
             },
-            confirmButton = { Button({ onMake(brand.trim(), script) }, enabled = script.isNotBlank()) { Text("اعمل الفيديو") } },
+            confirmButton = { Button({ onMake(brand.trim(), script, voice) }, enabled = script.isNotBlank()) { Text("اعمل الفيديو") } },
             dismissButton = { TextButton(onDismiss) { Text("إلغاء") } }
         )
     }

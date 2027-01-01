@@ -27,24 +27,29 @@ private fun shared(lines: List<ScriptScene>, pictures: Int): List<ScriptScene> =
     }
 }
 
+/** Splits a voice of voiceMs between scenes by how much each one says. */
+fun sharedSeconds(weights: List<Int>, voiceMs: Long): List<Int> {
+    val total = weights.sum().toFloat()
+    val seconds = (voiceMs + 999) / 1000
+    var said = 0
+    var used = 0L
+    return weights.mapIndexed { i, weight ->
+        said += weight
+        // Rounding the running total keeps the last scene ending with the voice.
+        val end = if (i == weights.lastIndex) seconds else Math.round(seconds * (said / total)).toLong()
+        (end - used).coerceAtLeast(1).toInt().also { used += it }
+    }
+}
+
 /**
  * One scene per picture with its title and line. With a voice file of voiceMs the scenes share its length
  * by how much each one says; without it they last as long as reading takes.
  */
 fun pictureScenes(images: List<String>, script: String, voiceMs: Long, newId: () -> String): List<Scene> {
     val lines = shared(linesOf(script), images.size)
-    val weights = lines.map { it.text.length + 8 }
-    val total = weights.sum().toFloat()
-    val seconds = (voiceMs + 999) / 1000
-    var said = 0
-    var used = 0L
+    val shares = if (voiceMs > 0) sharedSeconds(lines.map { it.text.length + 8 }, voiceMs) else null
     return images.mapIndexed { i, image ->
-        said += weights[i]
-        val length = if (voiceMs > 0) {
-            // Rounding the running total keeps the last picture ending with the voice.
-            val end = if (i == images.lastIndex) seconds else Math.round(seconds * (said / total)).toLong()
-            (end - used).coerceAtLeast(1).toInt().also { used += it }
-        } else readingSeconds(lines[i].text)
+        val length = shares?.get(i) ?: readingSeconds(lines[i].text)
         val title = lines[i].title
         Scene(newId(), image, lines[i].text, length, title = title,
             // Titles take turns: red, white, yellow.

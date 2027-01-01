@@ -487,10 +487,10 @@ class ExportTest {
         val white = { c: Int -> Color.red(c) > 190 && Color.green(c) > 190 && Color.blue(c) > 190 }
         val early = frame(150_000)
         val later = frame(1_800_000)
-        assertTrue("drawing grows ${count(early, 24, 40, gold)} ${count(later, 24, 40, gold)}",
-            count(later, 24, 40, gold) > count(early, 24, 40, gold) + 100)
-        assertTrue("people ${count(later, 72, 86, white)}", count(later, 72, 86, white) > 150)
-        assertTrue("talk", count(later, 51, 63, white) > 30)
+        assertTrue("drawing grows ${count(early, 36, 49, gold)} ${count(later, 36, 49, gold)}",
+            count(later, 36, 49, gold) > count(early, 36, 49, gold) + 60)
+        assertTrue("people ${count(later, 48, 61, white)}", count(later, 48, 61, white) > 100)
+        assertTrue("talk", count(later, 66, 80, white) > 30)
         assertTrue("frames move", difference(early, later) > 0.005f)
         // The closing card has its gold name.
         val end = frame(project.totalMs * 1000 - 500_000)
