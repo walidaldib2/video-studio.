@@ -337,4 +337,17 @@ class ModelTest {
         assertEquals(0f, musicFade(0, frames), 0f)
         assertEquals(1f, musicFade(SAMPLE_RATE * 5, SAMPLE_RATE * 10), 0f)
     }
+
+    @Test fun charactersSayThingsWithCommas() {
+        val a = decodeStory("شخصية: المدير، أحمر، إشارة، 75، 75، يقول: تعالى، بسرعة").actors[0]
+        assertEquals("تعالى، بسرعة", a.say)
+        assertEquals("إشارة", a.action)
+        assertEquals(a, decodeStory(encodeStory(StorySpec(actors = listOf(a)))).actors[0])
+        for (story in listOf(OFFICE_STORY, MEETING_STORY)) {
+            val scenes = parseStory(story)
+            assertEquals(4, scenes.size)
+            assertTrue(scenes.any { s -> s.spec.actors.any { it.say.isNotBlank() } })
+            scenes.forEach { assertEquals(it.spec, decodeStory(encodeStory(it.spec))) }
+        }
+    }
 }

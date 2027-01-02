@@ -132,10 +132,19 @@ class StoryDraw(private val face: Typeface) {
             fill.shader = null
         }
         // Names follow their owners and keep one size whatever the camera does.
-        heads.forEach { (head, name) ->
-            if (name.isBlank()) return@forEach
+        heads.forEachIndexed { i, (head, name) ->
             val s = onScreen(head)
-            if (s.x in -40f..616f && s.y in 40f..900f) outlined(canvas, name, s.x.coerceIn(70f, 506f), s.y - 30 * zoom, 23f, Color.WHITE)
+            if (s.x !in -40f..616f || s.y !in 40f..900f) return@forEachIndexed
+            var top = s.y - 30 * zoom
+            if (name.isNotBlank()) {
+                outlined(canvas, name, s.x.coerceIn(70f, 506f), top, 23f, Color.WHITE)
+                top -= 28
+            }
+            val a = cast[i].a
+            val since = ms - a.start / 100f * total
+            if (a.say.isNotBlank() && since >= 0 && (a.end >= 100 || ms <= a.end / 100f * total)) {
+                bubble(canvas, a.say, s.x, top, smooth(since / 200f))
+            }
         }
         if (brand.isNotBlank()) outlined(canvas, brand, 288f, 70f, 28f, Color.WHITE, 0.85f, 320f)
         if (spec.title.isNotBlank()) title(canvas, spec.title, ms) else talk(canvas, scene, ms, total)
@@ -678,6 +687,34 @@ class StoryDraw(private val face: Typeface) {
             rows.last().add(i)
         }
         return rows
+    }
+
+    /** A speech bubble whose tail ends at (x, bottom). */
+    private fun bubble(canvas: Canvas, say: String, x: Float, bottom: Float, k: Float) {
+        val words = say.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty() || k <= 0f) return
+        val rows = rows(words, 25f, 250f).take(3)
+        ink.textSize = 25f
+        val texts = rows.map { ids -> ids.joinToString(" ") { words[it] } }
+        val wide = texts.maxOf { ink.measureText(it) }.coerceAtMost(270f) + 34
+        val cx = x.coerceIn(wide / 2 + 10, 566 - wide / 2)
+        val high = rows.size * 34f + 20
+        val top = maxOf(100f, bottom - 14 - high)
+        canvas.save()
+        canvas.scale(k, k, x, top + high + 14)
+        val white = Color.rgb(250, 250, 252)
+        poly(canvas, white, x.coerceIn(cx - wide / 2 + 20, cx + wide / 2 - 20) - 11, top + high - 2,
+            x.coerceIn(cx - wide / 2 + 20, cx + wide / 2 - 20) + 11, top + high - 2, x, top + high + 14)
+        rect(canvas, cx - wide / 2, top, cx + wide / 2, top + high, white, 18f)
+        ink.style = Paint.Style.FILL
+        ink.color = Color.rgb(20, 22, 34)
+        texts.forEachIndexed { i, t ->
+            ink.textSize = 25f
+            val w = ink.measureText(t)
+            if (w > wide - 30) ink.textSize = 25f * (wide - 30) / w
+            canvas.drawText(t, cx, top + 35 + i * 34, ink)
+        }
+        canvas.restore()
     }
 
     /** Two lines under the floor; the word being said is gold. */

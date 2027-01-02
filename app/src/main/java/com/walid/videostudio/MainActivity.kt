@@ -1012,6 +1012,10 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("شخصيات بتتحرك. الصق القصة، أو جرب المثال الجاهز.")
                     FilledTonalButton({ script = DEMO_STORY }, Modifier.fillMaxWidth()) { Text("حط المثال الجاهز") }
+                    Row {
+                        TextButton({ script = OFFICE_STORY }, Modifier.weight(1f)) { Text("مثال: المكتب") }
+                        TextButton({ script = MEETING_STORY }, Modifier.weight(1f)) { Text("مثال: الاجتماع") }
+                    }
                     OutlinedTextField(script, { script = it }, label = { Text("القصة") }, minLines = 4,
                         maxLines = 7, modifier = Modifier.fillMaxWidth())
                     TextButton({ clipboard.setText(AnnotatedString(STORY_PROMPT)) }) { Text("انسخ الطلب لـ ChatGPT") }
@@ -1075,6 +1079,9 @@ class MainActivity : ComponentActivity() {
                 Slider(a.from.toFloat(), { v -> actor(i) { it.copy(from = v.toInt()) } }, valueRange = 0f..100f, enabled = !busy)
                 Text(if (heights) "يوصل لارتفاع" else "يروح لحد")
                 Slider(a.to.toFloat(), { v -> actor(i) { it.copy(to = v.toInt()) } }, valueRange = 0f..100f, enabled = !busy)
+                var say by remember(scene.id, i) { mutableStateOf(a.say) }
+                OutlinedTextField(say, { v -> say = v; actor(i) { it.copy(say = v) } },
+                    label = { Text("بيقول إيه (فقاعة)") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 Text("توقيت الحركة جوه المشهد")
                 RangeSlider(a.start.toFloat()..a.end.toFloat(),
                     { r -> actor(i) { it.copy(start = r.start.toInt(), end = r.endInclusive.toInt()) } },

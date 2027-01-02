@@ -570,4 +570,14 @@ class ExportTest {
         meta.release()
         saveToGallery(context, File(context.cacheDir, "export.mp4"), "demo-story")
     }
+
+    @Test fun drawsEveryReadyStory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val empty = Project("s2", "ci-stories", hd = false)
+        var n = 0
+        for (story in listOf(OFFICE_STORY, MEETING_STORY)) {
+            val scenes = storyScenes(parseStory(story), Store(context).newStage(empty.width, empty.height)) { "${n++}" }
+            scenes.indices.forEach { lastFrame(scenes[it], it, empty.copy(scenes = scenes)).recycle() }
+        }
+    }
 }

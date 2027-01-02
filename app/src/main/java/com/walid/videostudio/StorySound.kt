@@ -50,6 +50,8 @@ fun storySound(spec: StorySpec, frames: Int): ShortArray {
         val from = a.start / 100.0 * seconds
         val to = maxOf(a.start + 1, a.end) / 100.0 * seconds
         val travels = a.from != a.to
+        // The little pop of a speech bubble.
+        if (a.say.isNotBlank()) add(from, 0.1, 0.25) { sin(2 * PI * (500 + 2600 * it) * it) * exp(-it * 35) }
         when (a.action) {
             "مشي", "زق", "جري" -> if (travels) {
                 var t = from + 0.1

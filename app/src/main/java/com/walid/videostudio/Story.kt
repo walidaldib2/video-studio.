@@ -19,7 +19,9 @@ data class Actor(
     val name: String = "", val color: String = "أبيض", val action: String = "وقوف",
     val from: Int = 50, val to: Int = 50, val start: Int = 0, val end: Int = 100,
     /** Standing on top of the wall instead of on the floor. */
-    val up: Boolean = false
+    val up: Boolean = false,
+    /** What this character says in a bubble while its movement lasts. */
+    val say: String = ""
 )
 
 data class Prop(val name: String, val x: Int = 50)
@@ -40,7 +42,9 @@ fun encodeStory(spec: StorySpec): String = buildString {
     if (spec.props.isNotEmpty()) appendLine("الأشياء: ${spec.props.joinToString("، ") { "${it.name} ${it.x}" }}")
     spec.actors.forEach {
         appendLine("شخصية: ${clean(it.name).ifEmpty { "-" }}، ${it.color}، ${it.action}، ${it.from}، ${it.to}، ${it.start}، ${it.end}" +
-            if (it.up) "، فوق" else "")
+            (if (it.up) "، فوق" else "") +
+            // Last on the line, so the sentence may have its own commas.
+            if (it.say.isNotBlank()) "، يقول: ${it.say.replace('\n', ' ').trim()}" else "")
     }
     if (spec.title.isNotBlank()) appendLine("العنوان: ${spec.title.replace('\n', ' ')}")
 }
@@ -76,10 +80,13 @@ private fun action(word: String): String? {
 
 private fun list(value: String) = value.split("،", ",", "+").map { it.trim() }.filter { it.isNotEmpty() }
 
+private val SAYS = Regex("[،,]\\s*(و)?(بي|ب|ي)?(قول|يقول)(\\s*:|\\s)\\s*")
+
 private fun actor(value: String): Actor {
-    var a = Actor()
+    val said = SAYS.find(value)
+    var a = Actor(say = said?.let { value.substring(it.range.last + 1).trim(' ', '"', '«', '»') } ?: "")
     val numbers = mutableListOf<Int>()
-    list(value).forEachIndexed { i, part ->
+    list(if (said == null) value else value.substring(0, said.range.first)).forEachIndexed { i, part ->
         val number = latin(part).removeSuffix("%").toIntOrNull()
         when {
             i == 0 -> a = a.copy(name = if (part == "-" || part == "بدون") "" else part)
@@ -194,7 +201,7 @@ val STORY_PROMPT = """
 الكاميرا: (${CAMERAS.joinToString(" / ")})
 المؤثر: (${EFFECTS.joinToString(" / ")} أو سيبه فاضي)
 الأشياء: (${PROPS.joinToString(" / ")}) ورقم مكانه من 0 لـ 100
-شخصية: الاسم، اللون (${COLOR_NAMES.joinToString(" / ")})، الحركة (${ACTIONS.joinToString(" / ")})، من، إلى
+شخصية: الاسم، اللون (${COLOR_NAMES.joinToString(" / ")})، الحركة (${ACTIONS.joinToString(" / ")})، من، إلى، يقول: (جملة قصيرة لو بيتكلم)
 الكلام: الجملة اللي هتتقال
 المدة: 5
 
@@ -252,3 +259,66 @@ val DEMO_STORY = """
 العنوان: تمسك باللي فضل جنبك وقت الشدة
 المدة: 5
 """.trim()
+
+val OFFICE_STORY = """
+مشهد 1
+المكان: مكتب
+الكاميرا: تقريب
+الأشياء: مكتب 85، ورق 50
+شخصية: الموظف، أبيض، جري، 0، 55، 0، 60
+شخصية: المدير، أحمر، إشارة، 75، 75، 40، 100، يقول: الشغل ده يخلص النهارده!
+الكلام: كل يوم نفس الجرية ورا الشغل
+المدة: 5
+مشهد 2
+الكاميرا: متابعة
+الأشياء: مكتب 85، كرسي 20
+شخصية: الموظف، أبيض، قعدة، 22، 22
+شخصية: صاحبك، أزرق، مشي، 100، 55، 0، 45
+شخصية: صاحب المصلحة، رمادي، موبايل، 85، 85، 40، 100، يقول: أنا مشغول أوي
+الكلام: وفي ناس وقت الزحمة بتختفي
+المدة: 5
+مشهد 3
+الكاميرا: ثابتة
+المؤثر: تراب
+الأشياء: صندوق 45
+شخصية: الموظف، أبيض، زق، 10، 35
+شخصية: صاحبك، أزرق، زق، 0، 22، يقول: ماتقلقش أنا معاك
+الكلام: وناس بتشيل معاك من غير ما تطلب
+المدة: 5
+مشهد 4
+المؤثر: شرار
+الأشياء: كأس 50
+شخصية: الموظف، أبيض، تشجيع، 30، 30
+شخصية: صاحبك، أزرق، تشجيع، 72، 72
+العنوان: الشدة بتبين مين معاك
+المدة: 5
+""".trim()
+
+val MEETING_STORY = """
+مشهد 1
+المكان: اجتماعات
+الكاميرا: تقريب
+شخصية: انت، أبيض، كلام، 30، 30، 0، 100، يقول: عندي فكرة توفر نص الوقت
+شخصية: زميلك، بنفسجي، وقوف، 70، 70
+الكلام: قلت فكرتك لزميلك
+المدة: 5
+مشهد 2
+الكاميرا: تبعيد
+شخصية: زميلك، بنفسجي، إشارة، 65، 65، 0، 100، يقول: فكرت في حاجة يا فندم
+شخصية: المدير، أحمر، وقوف، 90، 90
+شخصية: انت، أبيض، خضة، 15، 15, 30, 100
+الكلام: وفي الاجتماع قالها على إنها فكرته
+المدة: 6
+مشهد 3
+الكاميرا: متابعة
+شخصية: انت، أبيض، مشي، 10، 55، 0، 40
+شخصية: المدير، أحمر، تسليم، 75، 75, 45, 100, يقول: ابعتلي التفاصيل مكتوبة
+الكلام: المرة الجاية ابعت فكرتك مكتوبة بتاريخها
+المدة: 6
+مشهد 4
+المؤثر: نور
+شخصية: انت، أبيض، تشجيع، 50، 50
+العنوان: اكتب فكرتك قبل ما تحكيها
+المدة: 4
+""".trim()
+
