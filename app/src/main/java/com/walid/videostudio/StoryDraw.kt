@@ -109,6 +109,7 @@ class StoryDraw(private val face: Typeface) {
         if (onLadder) ladderDraw(canvas, warm)
         rope(canvas, cast)
 
+        cast.forEach { shadow(canvas, it) }
         var holders = 0
         val heads = cast.map { m ->
             val side = if (m.a.action == "مسك السلم") holders++ else 0
@@ -118,6 +119,11 @@ class StoryDraw(private val face: Typeface) {
         canvas.restore()
 
         if ("مطر" in spec.effects) rain(canvas, ms)
+        // Lightning, together with the thunder.
+        if ("مطر" in spec.effects && "تكسير" in spec.effects && (ms < 90 || ms in 160f..230f)) {
+            canvas.drawColor(Color.argb(150, 220, 230, 255))
+        }
+        vignette(canvas)
         if ("ضلمة" in spec.effects) {
             val c = onScreen(focus)
             fill.shader = RadialGradient(c.x, c.y, 430f, intArrayOf(0, 0, Color.argb(215, 0, 0, 0)),
@@ -136,6 +142,31 @@ class StoryDraw(private val face: Typeface) {
         if ("فلاش" in spec.effects && ms < 450) {
             canvas.drawColor(Color.argb((230 * (1 - ms / 450)).toInt(), 255, 255, 255))
         }
+    }
+
+    /** A soft patch on the floor, smaller the higher its owner jumps. */
+    private fun shadow(canvas: Canvas, m: Moment) {
+        if (m.a.action in listOf("طلوع", "متعلق")) return
+        val up = m.a.up
+        val x = when {
+            m.a.action == "مسك السلم" -> return
+            m.a.action == "شد" -> 430 + m.at * 0.6f
+            up -> 400 + m.at * 1.5f
+            else -> 50 + m.at * 4.76f
+        }
+        val y = if (up) TOP - 18 else FLOOR + 4
+        val lift = if (m.a.action == "قفز") abs(sin(m.k * PI.toFloat() * 2)) else 0f
+        val half = 36f * (1 - lift * 0.45f)
+        fill.color = Color.argb((95 * (1 - lift * 0.5f)).toInt(), 0, 0, 0)
+        canvas.drawOval(x - half, y - 7, x + half, y + 7, fill)
+    }
+
+    /** Darker corners, so the eye stays in the middle. */
+    private fun vignette(canvas: Canvas) {
+        fill.shader = RadialGradient(288f, 470f, 700f, intArrayOf(0, 0, Color.argb(150, 0, 0, 0)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, 576f, 1024f, fill)
+        fill.shader = null
     }
 
     // ---------------------------------------------------------------- places
@@ -603,6 +634,15 @@ class StoryDraw(private val face: Typeface) {
     }
 
     private fun rain(canvas: Canvas, ms: Float) {
+        // Little splashes along the floor.
+        for (i in 0 until 26) {
+            val t = (ms / 260f + dice(i + 60)) % 1f
+            val x = dice(i + 70) * 576
+            line.color = Color.argb((110 * (1 - t)).toInt(), 200, 215, 255)
+            line.strokeWidth = 1.5f
+            canvas.drawArc(x - 3 - t * 9, FLOOR + 2 + dice(i) * 40 - 2 - t * 3, x + 3 + t * 9, FLOOR + 2 + dice(i) * 40 + 2 + t * 3,
+                180f, 180f, false, line)
+        }
         for (i in 0 until 190) {
             val speed = 900 + dice(i) * 500
             val y = (dice(i + 500) * 1100 + ms / 1000f * speed) % 1100 - 40

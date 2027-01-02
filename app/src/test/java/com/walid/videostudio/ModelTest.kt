@@ -322,4 +322,19 @@ class ModelTest {
         assertEquals(Actor("سعيد", "أزرق", "مشي", 20, 80), spec.actors[0])
         assertEquals(listOf(Prop("كرسي", 30)), spec.props)
     }
+
+    @Test fun storyScenesMakeTheirOwnNoises() {
+        val frames = SAMPLE_RATE * 2
+        fun loud(a: ShortArray, from: Double, to: Double) =
+            (from * SAMPLE_RATE).toInt().until((to * SAMPLE_RATE).toInt()).maxOf { kotlin.math.abs(a[it * 2].toInt()) }
+        val quiet = storySound(StorySpec(actors = listOf(Actor())), frames)
+        assertEquals(frames * 2, quiet.size)
+        assertEquals(0, loud(quiet, 0.0, 2.0))
+        assertTrue(loud(storySound(StorySpec(effects = listOf("مطر")), frames), 0.5, 1.5) > 500)
+        val fall = storySound(StorySpec(actors = listOf(Actor(action = "وقوع"))), frames)
+        assertEquals(0, loud(fall, 0.0, 0.3))
+        assertTrue(loud(fall, 1.9, 2.0) > 1000)
+        assertEquals(0f, musicFade(0, frames), 0f)
+        assertEquals(1f, musicFade(SAMPLE_RATE * 5, SAMPLE_RATE * 10), 0f)
+    }
 }

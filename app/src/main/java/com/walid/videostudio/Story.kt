@@ -180,13 +180,8 @@ fun parseStory(script: String): List<StoryScene> {
 fun storyScenes(parsed: List<StoryScene>, stage: String, voiceMs: Long = 0, newId: () -> String): List<Scene> {
     val shares = if (voiceMs > 0) sharedSeconds(parsed.map { it.speech.length + 8 }, voiceMs) else null
     return parsed.mapIndexed { i, it ->
-        val sfx = when {
-            "تكسير" in it.spec.effects -> 2
-            it.spec.actors.any { a -> a.action == "قفز" || a.action == "وقوع" } -> 1
-            else -> 0
-        }
         Scene(newId(), stage, it.speech, shares?.get(i) ?: it.seconds, move = 4,
-            transition = if (i == 0) CUT else DISSOLVE, sfx = sfx, cartoon = true, icon = STORY,
+            transition = if (i == 0) CUT else DISSOLVE, cartoon = true, icon = STORY,
             story = encodeStory(it.spec))
     }
 }

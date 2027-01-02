@@ -179,7 +179,7 @@ private fun hasClipSound(scene: Scene): Boolean {
 /** Voice clips at their scene's start, music looped underneath. Null when there is no sound. */
 /** `name` keeps an export's file apart from the one the preview writes. */
 fun buildSoundtrack(context: Context, project: Project, name: String = "soundtrack.wav"): File? {
-    if (project.music.isEmpty() && project.clips.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 || hasClipSound(it) }) return null
+    if (project.music.isEmpty() && project.clips.isEmpty() && project.scenes.none { it.audio.isNotEmpty() || it.sfx != 0 || it.icon == STORY || hasClipSound(it) }) return null
     val perFrame = SAMPLE_RATE / FPS // exact, so sound and picture cannot drift apart
     val pairs = project.scenes.sumOf { it.frames } * perFrame
     val mix = ShortArray(pairs * 2)
@@ -194,7 +194,7 @@ fun buildSoundtrack(context: Context, project: Project, name: String = "soundtra
             from = to
         }
         val gains = musicGains(spoken, project.musicVolume / 100f, SAMPLE_RATE)
-        for (i in mix.indices) mix[i] = (music[i % music.size] * gains[i / 2]).toInt().coerceIn(-32768, 32767).toShort()
+        for (i in mix.indices) mix[i] = (music[i % music.size] * gains[i / 2] * musicFade(i / 2, pairs)).toInt().coerceIn(-32768, 32767).toShort()
     }
     var start = 0
     for (scene in project.scenes) {
@@ -214,6 +214,7 @@ fun buildSoundtrack(context: Context, project: Project, name: String = "soundtra
             }
         }
         if (scene.sfx != 0) mixInto(mix, soundEffect(scene.sfx), start)
+        if (scene.icon == STORY) mixInto(mix, storySound(decodeStory(scene.story), scene.frames * perFrame), start)
         start += length
     }
     for (clip in project.clips) {
